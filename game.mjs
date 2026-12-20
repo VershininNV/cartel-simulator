@@ -1119,10 +1119,10 @@ canvas.addEventListener('lostpointercapture',()=>drag=null)
 canvas.addEventListener('dblclick',()=>{if(watching){scaleView=1;centerX=centerZ=0}})
 function observe(packet,mine){
  const live=packet.players.filter(p=>!p.dead&&p.hp>0&&!packet.clans.find(c=>c.id===p.id)?.out)
- watching=!!mine.out&&!packet.result&&live.length>2
+ watching=!!mine.out&&!packet.result&&packet.players.length>2
  watch.hidden=!watching;results.hidden=watching
  if(!watching){drag=null;return}
- watch.querySelector('header').textContent='Вы выбыли · Наблюдение · В живых '+live.length
+ watch.querySelector('header').textContent='Наблюдение · На сервере '+packet.players.length+' · В живых '+live.length
  for(const p of live){
   let tag=labels.get(p.id)
   if(!tag){
