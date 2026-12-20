@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: cartel-simulator
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    numInstances: 1
