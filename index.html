@@ -88,9 +88,41 @@ body:has(#watch:not([hidden])) :is(footer,#voiceLine,#hurt,output){display:none}
 </style>
 <div id="voiceLine"></div>
 <div id="bag" hidden><article><header><h2>Инвентарь</h2><b id="stats"></b><button id="closeBag">Tab　×</button></header>
-<div id="nearby"></div><nav><button id="discard" aria-pressed="false">Выбросить предмет</button><span id="dropHelp">Выбери предмет, чтобы использовать</span></nav>
-<div id="slots"></div><nav><button id="giveUp">Сдаться</button><span id="giveInfo"></span></nav><small>КАМЕРА · V</small><nav id="modes"></nav>
-<p style="color:#c6cebd;margin-bottom:0">Удерживай колёсико мыши, чтобы осмотреть персонажа.</p></article></div>
+<div class="loadout">
+<div class="column"><h3>01　Снаряжение</h3>
+<div id="fitting"><canvas id="portrait" width="520" height="720"></canvas>
+<button id="helm"></button><button id="vest"></button><button id="hands"></button>
+<small>↔　Вращай мышью</small></div>
+<nav id="modes"></nav></div>
+<div class="column"><h3>02　Рюкзак</h3><div id="slots"></div>
+<nav><button id="discard" aria-pressed="false">Выбросить предмет</button><span id="dropHelp"></span></nav>
+<h3>03　Рядом и обыск</h3><div id="nearby"></div></div></div>
+<nav><button id="giveUp">Сдаться</button><span id="giveInfo"></span></nav></article></div>
+<style>
+#bag article{width:min(1140px,93vw);box-sizing:border-box;padding:18px 22px;background:#102022fa;border:1px solid #ffffff24}
+.loadout{display:grid;grid-template-columns:45% 1fr;gap:22px}
+.loadout .column{min-width:0}
+.loadout h3{margin:14px 0 9px;border-bottom:1px solid #ffffff24;padding-bottom:7px;text-transform:uppercase;letter-spacing:2px;color:#edbc70;font:bold 12px Arial}
+#fitting{height:clamp(345px,55vh,620px);position:relative;background:radial-gradient(ellipse at 50% 43%,#51605a,#1b3333 65%,#14292a);border-radius:10px;overflow:hidden}
+#portrait{width:100%;height:100%;cursor:grab;touch-action:none;display:block}
+#portrait:active{cursor:grabbing}
+#fitting small{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);white-space:nowrap;pointer-events:none}
+#bag #fitting button{position:absolute;width:25%;padding:7px 3px;background:#0f2022eb;font-size:12px}
+#fitting img{display:block;width:100%;height:46px;object-fit:contain;margin:5px 0}
+#helm{top:5%;left:2%}#vest{right:2%;top:30%}#hands{bottom:12%;left:2%}
+#bag #slots{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0}
+#bag #slots button{padding:7px;font-size:12px}
+#slots img{height:clamp(36px,6vh,70px)}
+#slots button[hidden]{display:none}
+#slots button:disabled:not([aria-pressed=true]){opacity:.42}
+#bag #nearby:empty{display:block;color:#a6b5aa;font-size:13px}
+#nearby:empty:after{content:"Поблизости нет вещей"}
+#nearby strong{width:100%}
+#bag #modes button{font-size:12px;padding:8px}
+#dropHelp{font-size:12px;color:#bccabf}
+#stats{color:#abd7bd}
+@media(max-width:850px){.loadout{grid-template-columns:1fr}#bag #slots{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
 <aside hidden>САНТА-ЛУСИЯ　·　<span></span></aside>
 <canvas hidden id="radar" width="360" height="360" aria-label="Миникарта. Север обозначен буквой N, игрок отмечен жёлтой стрелкой" style="position:fixed;left:3%;top:calc(4% + 50px);width:clamp(112px,16vw,180px);border-radius:50%;pointer-events:none;z-index:1"></canvas>
 <div id="hurt" style="position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 39%,#b11d14bb);opacity:0"></div>

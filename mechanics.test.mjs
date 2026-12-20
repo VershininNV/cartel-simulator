@@ -87,6 +87,20 @@ for(const [x,z] of houses){
  assert.equal(player.y,0)
 }
 console.log('OK: crate, stacked crate, awning, roof, fall at all houses')
+for(const [zone,y,blocked] of [[1,1.65,31],[2,1,17],[8,.3,0]]){
+ const shooter={...spawn(1),x:zone===8?.17:0,z:4,w:3,mag:6}
+ const victim={...spawn(2),x:0,z:0,protection:[100,100]}
+ const sim=createWorld(new Map([[1,shooter],[2,victim]]))
+ for(const cmd of [9,10])sim.tick(victim,{cmd})
+ sim.tick(shooter,{a:Math.PI,pitch:Math.atan2(1.72-y,4),f:true})
+ assert.equal(victim.hp,100-({1:61,2:34,8:24}[zone])+blocked)
+ assert.deepEqual(victim.protection,[zone===1?69:100,zone===2?83:100])
+ sim.tick(victim,{cmd:20})
+ assert.equal(victim.worn[1],false)
+ const drop=sim.snapshot().drops[0]
+ sim.tick(victim,{transfer:{take:drop.id,slot:10}})
+ assert.equal(victim.protection[1],zone===2?83:100)
+}
 for(const [zone,x,y,hp] of [[1,0,1.65,39],[2,0,1,66],[4,.42,1,78],[8,.17,.3,76]]){
  const shooter={...spawn(1),x,z:4,w:3,mag:12}
  const victim={...spawn(2),x:0,z:0}
@@ -260,7 +274,9 @@ console.log('OK: town elevation, four roads, outer limits, slopes and landing')
   assert.deepEqual(p.bag.slice(1),[0,0,6,8,20])
   assert.deepEqual(p.med.slice(1),[1,1])
   assert.equal(p.reserve,12)
-  assert.deepEqual(sim.snapshot().stock[p.id].slice(1),[0,0,0,0,0,2,3,60])
+  assert.deepEqual(sim.snapshot().stock[p.id].slice(1),[0,0,0,0,0,2,3,60,1,1])
+  for(const cmd of [29,30])sim.tick(p,{cmd})
+  assert.deepEqual(p.protection,[100,100])
  }
  const a=players.get(1),b=players.get(2)
  Object.assign(b,{x:a.x,z:a.z})

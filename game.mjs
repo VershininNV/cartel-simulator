@@ -293,12 +293,24 @@ function limbs(g,shirt,pants,skin,equipped){
   }
  }
 }
+function protectionModel(k,accent=teal){
+ const g=new T.Group()
+ if(k===10){armor(g,accent);g.children.forEach(m=>m.position.y-=1.1)}
+ else{
+ part(g,0x44554b,0,0,0,.64,.41,.62,stone)
+ part(g,0x253933,0,-.055,.052,.654,.07,.69,tube)
+ part(g,0x607264,0,.021,.276,.179,.104,.062,anatomy.plate)
+ for(const s of [-1,1])part(g,0x364238,s*.25,-.136,0,.099,.213,.24,anatomy.plate)
+ }
+ return g
+}
 function actor(p){
  const g=new T.Group(),skin=0xb96e47,jeans=0x293d53
  const shirt=[teal,roof,0xeca72e,0x434881,0x992d54,0x417747,0xf5ebca,0x403539,0x3689c7,0x963acf][p.id-1]
  part(g,shirt,0,1,0,1,1,1,anatomy.torso)
  face(g,skin,ink)
- armor(g,shirt)
+ g.vest=protectionModel(10,shirt);g.vest.position.y=1.1;g.add(g.vest)
+ g.helmet=protectionModel(9);g.helmet.position.y=1.853;g.add(g.helmet)
  const scarf=[0xc63224,0xffbb39,0x197c76][p.id%3]
  part(g,scarf,0,1.361,0,.526,.132,.43,tube)
  part(g,scarf,0,1.293,.195,.205,.143,.1,stone)
@@ -320,10 +332,12 @@ function actor(p){
   part(wornPack,wood,s*.143,1.02,-.456,.053,.26,.033,anatomy.plate)
   part(wornPack,gold,s*.143,1.047,-.477,.065,.044,.021,anatomy.plate)
  }
+ const hatStart=g.children.length
  part(g,0xd8953f,0,1.833,0,1,1,1,anatomy.brim)
  part(g,0xebb450,0,1.862,0,1,1,1,anatomy.crown)
  part(g,wood,0,1.921,0,.638,.082,.6,tube)
  part(g,cream,0,1.961,0,.614,.02,.581,tube)
+ g.hat=g.children.slice(hatStart)
  limbs(g,shirt,jeans,skin,true)
  g.marks=[]
  for(const [mask,parent,x,y,d,side] of [[1,g,.144,1.55,.227],[2,g,-.135,1.024,.25],[4,g.limbs[3],0,-.17,.146,1],[8,g.limbs[0],0,-.235,.143,-1],[4,g.limbs[1],0,-.17,.146,-1],[8,g.limbs[2],0,-.235,.143,1]]){
@@ -632,7 +646,7 @@ part(market,wood,0,.47,0,3,.94,1.2)
 for(let i=0;i<12;i++)part(market,i%2?teal:cream,(i-5.5)*.28,2.87,0,.28,.14,1.9)
 for(const s of [-1,1])part(market,wood,s*1.41,1.83,-.48,.13,1.83,.13)
 for(const k of [6,7,8]){
- const m=k===8?boxes[0].clone():weapon(k);m.position.set((k-7)*.85,1.15,0);market.add(m)
+ const m=k>8?protectionModel(k):k===8?boxes[0].clone():weapon(k);m.position.set((k-7)*.85,1.15,0);market.add(m)
 }
 signBoard(depot[0]-.67,2.55,depot[1],-Math.PI/2,'SUMINISTROS',3.05)
 const radar=document.querySelector('#radar'),mapCtx=radar.getContext('2d')
@@ -909,8 +923,8 @@ function makeIcons(){
  studio.add(new T.HemisphereLight(0xfffaff,0xffd5ac,2))
  const lamp=new T.DirectionalLight(0xfff6d2,2.4);lamp.position.set(3,5,4);studio.add(lamp)
  renderer.setPixelRatio(1);renderer.setSize(400,184,false);renderer.setClearColor(0,0)
- for(let i=1;i<=8;i++){
- const model=i===8?boxes[0].clone():weapon(i);model.position.set(0,0,0);studio.add(model);model.rotation.set(-.1,i===8?.35:-1.35,.1)
+ for(let i=1;i<=10;i++){
+ const model=i>8?protectionModel(i):i===8?boxes[0].clone():weapon(i);model.position.set(0,0,0);studio.add(model);model.rotation.set(-.1,i>=8?.35:-1.35,.1)
  const bounds=new T.Box3().setFromObject(model),size=bounds.getSize(new T.Vector3())
  model.position.sub(bounds.getCenter(new T.Vector3()))
  lens.position.z=5;lens.zoom=Math.min(1.86/size.x,.84/size.y,3);lens.updateProjectionMatrix()
@@ -936,10 +950,10 @@ slots.append(ammoTile)
 let firing=false,dropping=false,nearest=null,nearKey=''
 const nearby=document.querySelector('#nearby'),discard=document.querySelector('#discard')
 const ground=new Map()
-const itemName=k=>names[k]||treatment[k-5]||'Патроны'
+const itemName=k=>({9:'Шлем',10:'Бронежилет'})[k]||names[k]||treatment[k-5]||'Патроны'
 const supply=document.querySelector('#supply'),carry=document.querySelector('#carry'),ship=document.querySelector('#ship')
 let supplyData,shipping=false
-const stockTiles=Array.from({length:8},(_,i)=>{
+const stockTiles=Array.from({length:10},(_,i)=>{
  const k=i+1,b=document.createElement('button')
  b.innerHTML='<b>'+itemName(k)+'</b><img alt="" src="'+previewImages[k]+'"><span></span><span></span>'
  b.onclick=()=>{send((shipping?30:20)+k);b.disabled=true}
@@ -956,8 +970,8 @@ function renderStock(){
  carry.setAttribute('aria-pressed',String(!shipping));ship.setAttribute('aria-pressed',String(shipping))
  document.querySelector('#stockHelp').textContent=me.reload?'Идёт перезарядка':me.time?'Идёт лечение':shipping?'Выбери предмет для отправки на виллу.':'Выбери предмет, чтобы взять его. Патроны выдаются по 12.'
  stockTiles.forEach((b,i)=>{
-  const k=i+1,n=stock[at][k],have=shipping?stock[id][k]:k===8?me.reserve:k>=6?me.med[k-5]:Number(me.bag[k]!=null)
-  const full=shipping?have>=stockLimit[k]:k===8?have>=maxReserve:k<=5&&have>0
+  const k=i+1,n=stock[at][k],have=shipping?stock[id][k]:k>8?Number(!!me.protection[k-9]):k===8?me.reserve:k>=6?me.med[k-5]:Number(me.bag[k]!=null)
+  const full=shipping?have>=stockLimit[k]:k===8?have>=maxReserve:(k<=5||k>8)&&have>0
   b.disabled=!n||full||!!me.time||!!me.reload
   const count='На складе · '+n,dest=(shipping?'На вилле · ':'С собой · ')+have
   if(b.children[2].textContent!==count)b.children[2].textContent=count
@@ -1003,7 +1017,7 @@ function syncGround(list,p){
  }
  close.sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))
  nearest=close[0]
- const key=JSON.stringify([close,p.bag,p.reserve,!!p.dead,!!p.time])
+ const key=JSON.stringify([close,p.bag,p.protection,p.reserve,!!p.dead,!!p.time])
  if(key===nearKey)return
  nearKey=key;nearby.replaceChildren()
  for(const d of close){
@@ -1016,10 +1030,10 @@ function syncGround(list,p){
  nearby.append(btn)
  }
  for(const [k,n] of d.items){
- const duplicate=k<=5&&p.bag[k]!=null
- take(k,itemName(k)+(k>=6?' × '+n:guns[k]?' · '+n+' / '+guns[k].capacity:'')+(duplicate?' · уже есть':k===8&&p.reserve>=maxReserve?' · запас полон':''),duplicate||(k===8&&p.reserve>=maxReserve))
+ const duplicate=k>8?!!p.protection[k-9]:k<=5&&p.bag[k]!=null
+ take(k,itemName(k)+(k>8?' · '+n+'%':k>=6?' × '+n:guns[k]?' · '+n+' / '+guns[k].capacity:'')+(duplicate?' · уже есть':k===8&&p.reserve>=maxReserve?' · запас полон':''),duplicate||(k===8&&p.reserve>=maxReserve))
  }
- if(d.items.length>1)take(0,'Забрать всё',!d.items.some(([k])=>k<=5?p.bag[k]==null:k!==8||p.reserve<maxReserve))
+ if(d.items.length>1)take(0,'Забрать всё',!d.items.some(([k])=>k>8?!p.protection[k-9]:k<=5?p.bag[k]==null:k!==8||p.reserve<maxReserve))
  }
 }
 function setDrop(v){
@@ -1031,17 +1045,72 @@ function setDrop(v){
 discard.onclick=()=>setDrop(!dropping)
 ammoTile.onclick=()=>choose(8)
 function choose(i){
- if((i===8?ammoTile:slotButtons[i])?.disabled)return
+ if(!bag.hidden&&(i===8?ammoTile:slotButtons[i])?.disabled)return
  if(dropping){send(10+i);setDrop(false);return}
  send(i)
  if(!bag.hidden)toggleBag(false)
 }
+const portrait=document.querySelector('#portrait'),hands=document.querySelector('#hands')
+const fitting=new T.Scene(),portraitCam=new T.OrthographicCamera(-1,1,1.22,-1.22,.01,12)
+portraitCam.position.set(0,.94,5)
+const keyLight=new T.DirectionalLight(0xffedcd,2.4)
+keyLight.position.set(3,5,4)
+fitting.add(keyLight,new T.HemisphereLight(0xfffaff,0xffd5ac,1.8))
+let portraitRenderer,mannequin,source,angle=-.28,heldModel
+portrait.onpointerdown=e=>portrait.setPointerCapture(e.pointerId)
+portrait.onpointermove=e=>{if(portrait.hasPointerCapture(e.pointerId))angle+=e.movementX*.015}
+function showOutfit(player){
+ if(!portrait.clientHeight)return
+ portraitRenderer??=new T.WebGLRenderer({canvas:portrait,alpha:true,antialias:true})
+ const ratio=portrait.clientWidth/portrait.clientHeight
+ if(source!==player||heldModel!==player.item){
+  if(mannequin)fitting.remove(mannequin)
+  source=player;heldModel=player.item
+  mannequin=player.clone();fitting.add(mannequin)
+  mannequin.position.set(0,0,0);mannequin.visible=true
+  mannequin.scale.setScalar(1)
+ }
+ mannequin.rotation.set(0,angle,0)
+ player.children.forEach((m,i)=>{
+  const copy=mannequin.children[i]
+  copy.visible=m.visible;copy.position.copy(m.position);copy.quaternion.copy(m.quaternion);copy.scale.copy(m.scale)
+ })
+ portraitCam.right=1.22*ratio;portraitCam.left=-portraitCam.right
+ portraitCam.updateProjectionMatrix()
+ if(portrait.width!==Math.round(620*ratio))portraitRenderer.setSize(Math.round(620*ratio),620,false)
+ portraitRenderer.render(fitting,portraitCam)
+}
+const gearButtons=['helm','vest'].map((name,i)=>{
+ const k=i+9,slot=document.getElementById(name),tile=document.createElement('button')
+ slots.append(tile)
+ for(const b of [slot,tile]){
+  b.innerHTML='<b>'+itemName(k)+'</b><img alt="" src="'+previewImages[k]+'"><span></span>'
+  b.onclick=()=>{send(dropping?10+k:k);setDrop(false)}
+ }
+ return {slot,tile}
+})
+hands.onclick=()=>{const w=actors.get(id)?.target.w;if(w)choose(dropping?w:0)}
 function refreshBag(p){
+ if(bag.hidden)return
+ gearButtons.forEach(({slot,tile},i)=>{
+  const n=p.protection[i],on=p.worn[i]
+  tile.hidden=!n||on
+  slot.disabled=tile.disabled=!n||!!p.time||!!p.dead||!!p.reload
+  slot.setAttribute('aria-pressed',String(on))
+  slot.lastElementChild.textContent=tile.lastElementChild.textContent=n?n+'% · '+(dropping?'Выбросить':on?'Снять':'Надеть'):'Пусто'
+ })
+ hands.disabled=!p.w||!!p.time||!!p.dead
+ const label=p.w?itemName(p.w):'Кулаки'
+ if(hands.dataset.label!==label){
+  hands.dataset.label=label
+  hands.innerHTML='<b>В руках</b>'+(p.w?'<img alt="" src="'+previewImages[p.w]+'">':'<br>')+label
+ }
  ammoTile.disabled=!dropping||!p.reserve||!!p.dead||!!p.time
  document.querySelector('#stats').textContent='♥ '+p.hp+' / 100'
  ammoTile.lastElementChild.textContent=p.reserve+' / '+maxReserve+' · Общий запас'
  slotButtons.forEach((b,i)=>{
  const med=i>5,have=med?p.med[i-5]:p.bag[i]!=null
+ b.hidden=i===0||(!med&&!have)||i===p.w
  b.disabled=!!p.dead||!!p.time||!have||(dropping?i===0:(i===6&&p.hp===100)||(i===7&&!p.wounds&&!p.arm&&!p.leg))
  b.setAttribute('aria-pressed',String(i===p.w))
  const count=guns[i]&&have?' · '+p.bag[i]+' / '+guns[i].capacity:''
@@ -1087,7 +1156,7 @@ onkeydown=e=>{
  if(/^Digit[0-7]$/.test(e.code)){choose(Number(e.code.slice(-1)));return}
  if(!bag.hidden)return
  if(e.code==='KeyE'&&nearest&&!e.shiftKey){
- if(nearest.pack||nearest.items.some(([k])=>k<=5&&actors.get(id)?.target.bag[k]!=null))toggleBag(true)
+ if(nearest.pack||nearest.items.some(([k])=>k>8&&actors.get(id)?.target.protection[k-9])||nearest.items.some(([k])=>k<=5&&actors.get(id)?.target.bag[k]!=null))toggleBag(true)
  else send({take:nearest.id,slot:0})
  return
  }
@@ -1311,6 +1380,8 @@ socket.onmessage=e=>{
  })
  for(const p of data){
  const g=actors.get(p.id)||actor(p)
+ g.vest.visible=p.worn[1];g.helmet.visible=p.worn[0]
+ g.hat.forEach(m=>m.visible=!p.worn[0])
  const held=p.use?p.use+5:p.w
  if(g.w!==held){
  g.w=held
@@ -1480,4 +1551,5 @@ renderer.setAnimationLoop(t=>{
  }
  sky(camera,(clockOrigin+t)/1000)
  renderer.render(scene,camera)
+ if(!bag.hidden)showOutfit(me)
 })

@@ -26,7 +26,7 @@ export function pickup(p,loot,ammo,medical=[]){
  return result
 }
 export const names=['Кулаки','Нож «Звезда»','Мачете','Револьвер','АКСУ','Золотой АК']
-export const stockLimit=[0,1,1,1,1,1,3,4,72]
+export const stockLimit=[0,1,1,1,1,1,3,4,72,1,1]
 export const depot=[7,6]
 export const captureRadius=2.8,captureTicks=250
 export function inZone(p,v){

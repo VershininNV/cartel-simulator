@@ -4,7 +4,7 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function spawn(id){
  const home=villas.find(v=>v.id===id)
  const [x,z]=home?home.point(0,-4):[((id-1)%5-2)*1.6,Math.floor((id-1)/5)*2]
- return {id,x,z,a:home?.angle??Math.PI,y:0,v:0,c:false,hp:100,w:0,delay:0,dead:0,mag:0,reserve:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,null,null,null,null,null],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
+ return {id,x,z,a:home?.angle??Math.PI,y:0,v:0,c:false,hp:100,protection:[0,0],worn:[false,false],w:0,delay:0,dead:0,mag:0,reserve:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,null,null,null,null,null],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
 }
 function equip(p,w){
  p.bag[p.w]=p.mag
@@ -138,14 +138,17 @@ export function createWorld(players){
  const stock=Object.fromEntries([0,...villas.map(v=>v.id)].map(k=>[k,[...stockLimit]]))
  let refill=500
  function supply(p,cmd){
-  const at=station(p),k=cmd%10,ship=cmd>30
-  if(at===null||!stock[p.id]||k<1||k>8||p.reload||!stock[at][k])return
+  const at=station(p),ship=cmd>30,k=cmd-(ship?30:20)
+  if(at===null||!stock[p.id]||k<1||k>10||p.reload||!stock[at][k])return
   const source=stock[at],home=stock[p.id]
   let amount=Math.min(source[k],k===8?ammoAmount:1)
   if(ship){
    if(at!==0)return
    amount=Math.min(amount,stockLimit[k]-home[k])
    home[k]+=amount
+  }else if(k>8){
+   if(p.protection[k-9])return
+   p.protection[k-9]=100
   }else if(k<=5){
    if(p.bag[k]!=null)return
    p.bag[k]=guns[k]?.capacity||0
@@ -161,7 +164,7 @@ export function createWorld(players){
  let serial=0
  function release(p,slot=0){
  const items=[]
- for(let k=1;k<=8;k++){
+ for(let k=1;k<=10;k++){
  if(slot&&slot!==k)continue
  if(k<=5){
  if(p.bag[k]==null&&p.w!==k)continue
@@ -171,6 +174,10 @@ export function createWorld(players){
  }else if(k===8){
  const n=slot?Math.min(ammoAmount,p.reserve):p.reserve
  if(n){items.push([k,n]);p.reserve-=n}
+ }else if(k>8){
+ const i=k-9
+ if(p.protection[i])items.push([k,p.protection[i]])
+ p.protection[i]=0;p.worn[i]=false
  }else if(p.med[k-5]){
  const n=slot?1:p.med[k-5]
  items.push([k,n]);p.med[k-5]-=n
@@ -198,6 +205,9 @@ export function createWorld(players){
  const count=Math.min(maxReserve-p.reserve,n)
  p.reserve+=count
  if(n>count){d.items[index][1]-=count;return true}
+ }else if(k>8){
+ if(p.protection[k-9])return true
+ p.protection[k-9]=n
  }else p.med[k-5]+=n
  p.gesture=10
  return false
@@ -206,6 +216,15 @@ export function createWorld(players){
  }
  const loot=houses.map(()=>0),ammo=houses.map(()=>0),medical=houses.map(()=>0),events=[]
  const objects=Array.from({length:18},(_,i)=>({x:(i%6-2.5)*1.5,z:i<12?-4-i*1.35:3+(i-12)*3,a:i*2.4,dead:0,vx:0,vz:0}))
+ function hurt(p,damage,zone){
+ const i=zone-1
+ if((zone===1||zone===2)&&p.worn[i]){
+ const blocked=Math.min(p.protection[i],Math.round(damage*.5))
+ damage-=blocked;p.protection[i]-=blocked
+ if(!p.protection[i])p.worn[i]=false
+ }
+ p.hp=Math.max(0,p.hp-damage)
+ }
  function tick(p,input){
  if(clans.get(p.id)?.out){p.dead=1;p.hp=0;return}
  if(result)return
@@ -239,9 +258,14 @@ export function createWorld(players){
  return
  }
  const cmd=input.cmd
- if(Number.isInteger(cmd)&&cmd>=21&&cmd<=38){supply(p,cmd);return}
+ if(Number.isInteger(cmd)&&cmd>=21&&cmd<=40){supply(p,cmd);return}
  if(input.transfer){takeItems(p,input.transfer);return}
- if(Number.isInteger(cmd)&&cmd>=11&&cmd<=18){release(p,cmd-10);return}
+ if(Number.isInteger(cmd)&&cmd>=11&&cmd<=20){release(p,cmd-10);return}
+ if(cmd===9||cmd===10){
+ const i=cmd-9
+ if(p.protection[i]&&!p.reload){p.worn[i]=!p.worn[i];p.gesture=10}
+ return
+ }
  if(cmd===6||cmd===7){
  const type=cmd-5
  if(p.med[type]&&(type===1?p.hp<100:p.wounds||p.arm||p.leg)){
@@ -301,7 +325,7 @@ export function createWorld(players){
   target.hp-=Math.round([15,40,55,34,65,41][p.w]*(zone===1?1.8:1))
   if(target.hp<=0)target.dead=competitive?-1:750
  }else if(target?.id){
- target.hp=Math.max(0,target.hp-Math.round([15,40,55,34,65,41][p.w]*({1:1.8,2:1,4:.65,8:.7}[zone])))
+ hurt(target,Math.round([15,40,55,34,65,41][p.w]*({1:1.8,2:1,4:.65,8:.7}[zone])),zone)
  target.wounds|=zone
  if(p.w){
  if(gun)target.holes|=zone
@@ -338,7 +362,7 @@ export function createWorld(players){
      n.state=3
      if(!n.cool){
       n.cool=38;n.state=4
-      p.hp=Math.max(0,p.hp-12)
+      hurt(p,12,2)
       if(!p.hp){release(p);p.dead=75;p.time=p.use=p.reload=0}
       events.push([n.id,true,true,dist(n,p),pitch,p.id,2,3,!!p.dead,1])
      }
