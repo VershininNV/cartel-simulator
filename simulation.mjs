@@ -4,11 +4,18 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function spawn(id){
  const home=villas.find(v=>v.id===id)
  const [x,z]=home?home.point(0,-4):[((id-1)%5-2)*1.6,Math.floor((id-1)/5)*2]
- return {id,x,z,a:home?.angle??Math.PI,y:0,v:0,c:false,hp:100,protection:[0,0],worn:[false,false],w:0,delay:0,dead:0,mag:0,reserve:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,null,null,null,null,null],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
+ return {id,x,z,a:home?.angle??Math.PI,y:0,v:0,c:false,hp:100,protection:[0,0],worn:[false,false],w:0,swap:0,stowing:false,queued:null,delay:0,dead:0,mag:0,reserve:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,null,null,null,null,null],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
+}
+function draw(p,w){
+ p.bag[p.w]=p.mag
+ p.w=w;p.mag=p.bag[w];p.reload=0;p.gesture=0
+ p.swap=w?14:0;p.stowing=false
 }
 function equip(p,w){
- p.bag[p.w]=p.mag
- p.w=w;p.mag=p.bag[w];p.reload=0;p.gesture=10
+ if(p.swap){p.queued=w;return}
+ if(p.w===w)return
+ if(!p.w){draw(p,w);return}
+ p.reload=p.gesture=0;p.swap=14;p.stowing=true;p.queued=w
 }
 const overlaps=(p,[x,z,w,d],r)=>Math.abs(p.x-x)<w/2+r&&Math.abs(p.z-z)<d/2+r
 function floor(p){
@@ -169,7 +176,7 @@ export function createWorld(players){
  if(k<=5){
  if(p.bag[k]==null&&p.w!==k)continue
  items.push([k,p.w===k?p.mag:p.bag[k]])
- if(p.w===k)equip(p,0)
+ if(p.w===k){draw(p,0);p.queued=null}
  p.bag[k]=null
  }else if(k===8){
  const n=slot?Math.min(ammoAmount,p.reserve):p.reserve
@@ -230,6 +237,14 @@ export function createWorld(players){
  if(result)return
  if(p.dead){if(!--p.dead)Object.assign(p,spawn(p.id));return}
  if(p.delay)p.delay--
+ if(p.swap&&!--p.swap){
+ const next=p.queued
+ p.queued=null
+ if(p.stowing)draw(p,p.bag[next]!=null?next:0)
+ else if(next!=null&&p.bag[next]!=null)equip(p,next)
+ }
+ p.aiming=!!input.ads&&!p.swap&&!p.use&&!p.reload&&!!p.w
+ p.pitch=input.pitch||0
  if(p.gesture)p.gesture--
  if(p.arm)p.arm--
  if(p.leg)p.leg--
@@ -267,13 +282,14 @@ export function createWorld(players){
  return
  }
  if(cmd===6||cmd===7){
+ if(p.swap)return
  const type=cmd-5
  if(p.med[type]&&(type===1?p.hp<100:p.wounds||p.arm||p.leg)){
  p.reload=0;p.use=type;p.time=type===1?40:23
  }
  return
  }
- if(Number.isInteger(cmd)&&cmd>=0&&cmd<=5&&p.bag[cmd]!=null&&p.w!==cmd){
+ if(Number.isInteger(cmd)&&cmd>=0&&cmd<=5&&p.bag[cmd]!=null){
  equip(p,cmd);return
  }
  if(e){
@@ -292,6 +308,7 @@ export function createWorld(players){
  else equip(p,w)
  }
  }
+ if(p.swap)return
  const spec=guns[p.w]
  if(p.reload){
  if(!--p.reload){

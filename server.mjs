@@ -69,7 +69,7 @@ sockets.on('connection',(s,req)=>{
  const {x,z,a=p.a,pitch=0,c,j,e,f,r,cmd,hold,take,slot}=packet
  if(![x,z,a,pitch].every(Number.isFinite)||Math.abs(pitch)>1.5)return
  const transfer=Number.isSafeInteger(take)&&Number.isInteger(slot)?{take,slot}:input.transfer
- input={x,z,a,pitch,c,j:j||input.j,e:e||input.e,f:f||input.f,r:r||input.r,cmd:Number.isInteger(cmd)?cmd:input.cmd,hold:hold===true,transfer};last=Date.now()
+ input={x,z,a,pitch,c,ads:packet.ads===true,j:j||input.j,e:e||input.e,f:f||input.f,r:r||input.r,cmd:Number.isInteger(cmd)?cmd:input.cmd,hold:hold===true,transfer};last=Date.now()
  }catch{}
  })
  s.on('close',()=>{

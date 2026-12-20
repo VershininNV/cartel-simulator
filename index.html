@@ -94,9 +94,9 @@ body:has(#watch:not([hidden])) :is(footer,#voiceLine,#hurt,output){display:none}
 <button id="helm"></button><button id="vest"></button><button id="hands"></button>
 <small>↔　Вращай мышью</small></div>
 <nav id="modes"></nav></div>
-<div class="column"><h3>02　Рюкзак</h3><div id="slots"></div>
+<div class="column"><h3>02　Оружие на персонаже</h3><div id="belt"></div><h3>03　Рюкзак</h3><div id="slots"></div>
 <nav><button id="discard" aria-pressed="false">Выбросить предмет</button><span id="dropHelp"></span></nav>
-<h3>03　Рядом и обыск</h3><div id="nearby"></div></div></div>
+<h3>04　Рядом и обыск</h3><div id="nearby"></div></div></div>
 <nav><button id="giveUp">Сдаться</button><span id="giveInfo"></span></nav></article></div>
 <style>
 #bag article{width:min(1140px,93vw);box-sizing:border-box;padding:18px 22px;background:#102022fa;border:1px solid #ffffff24}
@@ -110,6 +110,7 @@ body:has(#watch:not([hidden])) :is(footer,#voiceLine,#hurt,output){display:none}
 #bag #fitting button{position:absolute;width:25%;padding:7px 3px;background:#0f2022eb;font-size:12px}
 #fitting img{display:block;width:100%;height:46px;object-fit:contain;margin:5px 0}
 #helm{top:5%;left:2%}#vest{right:2%;top:30%}#hands{bottom:12%;left:2%}
+#belt{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:5px}#belt:empty:after{content:"Оружия нет"}#bag #belt button{font-size:12px;padding:6px}#belt img{width:100%;height:43px;object-fit:contain;display:block}#belt span{font-size:11px;color:#edbc70}#belt:has(button:not([hidden])):before{display:none}#belt:before{content:"Нет запасного оружия";grid-column:1/-1;color:#a6b5aa}
 #bag #slots{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:0}
 #bag #slots button{padding:7px;font-size:12px}
 #slots img{height:clamp(36px,6vh,70px)}

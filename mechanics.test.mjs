@@ -40,12 +40,31 @@ assert.ok(tumble.vx>.1)
 for(let n=0;n<300;n++)world.update()
 assert.equal(bird.dead,0)
 console.log('OK: 9 interiors, pickups, jump, crouch, wall, combat, respawns, tumbleweed')
+{
+ const player={...spawn(1),bag:[0,0,0,4,7,18],w:5,mag:18,reserve:12}
+ const sim=createWorld(new Map([[1,player]]))
+ sim.tick(player,{cmd:3})
+ assert.ok(player.stowing)
+ sim.tick(player,{cmd:4})
+ for(let i=0;i<12;i++)sim.tick(player,{f:true,ads:true})
+ assert.equal(player.w,5);assert.equal(player.mag,18)
+ sim.tick(player,{r:true})
+ assert.equal(player.w,4);assert.equal(player.mag,7)
+ assert.equal(player.reload,0);assert.equal(player.aiming,false)
+ for(let i=0;i<14;i++)sim.tick(player,{ads:true})
+ assert.equal(player.aiming,true)
+ sim.tick(player,{cmd:0})
+ for(let i=0;i<14;i++)sim.tick(player,{})
+ assert.equal(player.w,0);assert.deepEqual(player.bag,[0,0,0,4,7,18])
+}
 for(const i of [3,6,7]){
  const [x,z]=houses[i],capacity=i===3?6:i===6?8:20,ticks=i===3?35:i===6?50:55
  const a={...spawn(1),x,z:z-.6},b={...spawn(2),x:x+1,z:z-.6}
  const sim=createWorld(new Map([[1,a],[2,b]]))
  sim.tick(a,{e:true})
  assert.equal(a.mag,capacity)
+ sim.tick(a,{f:true});assert.equal(a.mag,capacity)
+ while(a.swap)sim.tick(a,{})
  a.x=b.x
  sim.tick(a,{e:true});sim.tick(b,{e:true})
  assert.equal(a.reserve,12);assert.equal(b.reserve,0)
@@ -121,9 +140,13 @@ function collect(i,offset=0){
  hero.x=houses[i][0]+offset;hero.z=houses[i][1]-.65
  sim.tick(hero,{e:true})
 }
-collect(3);sim.tick(hero,{f:true});collect(7)
+collect(3);while(hero.swap)sim.tick(hero,{})
+sim.tick(hero,{f:true});collect(7)
+assert.ok(hero.stowing);assert.equal(hero.w,3)
+while(hero.swap)sim.tick(hero,{})
 assert.equal(hero.mag,20)
-sim.tick(hero,{cmd:3});assert.equal(hero.mag,5)
+sim.tick(hero,{cmd:3});while(hero.swap)sim.tick(hero,{})
+assert.equal(hero.mag,5)
 sim.tick(hero,{cmd:2});assert.equal(hero.w,3)
 collect(1,-1.08);collect(0,-1.08)
 assert.deepEqual(hero.med,[0,1,1])

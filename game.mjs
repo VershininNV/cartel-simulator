@@ -304,6 +304,111 @@ function protectionModel(k,accent=teal){
  }
  return g
 }
+// Bind each weapon to a rest point in body or thigh coordinates.
+const mounts=[
+ null,[2,.172,-.074,.095,.64],[2,.18,-.043,-.063,.68],
+ [0,-.196,-.057,0,.81],[-1,-.314,1.278,-.32,.9],[-1,.314,1.26,-.32,.9]
+]
+function rigActor(g){
+ g.mounts=mounts.map((row,k)=>{
+  if(!row)return
+  const [leg,x,y,z,size]=row,slot=new T.Group()
+  ;(leg<0?g:g.limbs[leg]).add(slot)
+  slot.position.set(x,y,z);slot.rotation.set(Math.PI/2,0,k===3?Math.PI:k===5?-.38:k===4?.38:0)
+  slot.scale.setScalar(size)
+  if(k<=3){
+   const depth=[0,.6,.79,.45][k]
+   part(slot,wood,0,0,.121+depth/2,k===3?.18:.105,k===3?.32:.194,depth,anatomy.plate)
+   part(slot,0x523528,0,k===2?.041:0,.085+depth,k===3?.134:.09,.157,.102,anatomy.plate)
+   part(slot,0x523528,0,0,.168,k===3?.19:.115,k===3?.337:.18,.061,anatomy.plate)
+  }else{
+   part(slot,wood,0,.041,.19,.175,.21,.084,anatomy.plate)
+   part(slot,gold,0,.144,.19,.109,.024,.056)
+  }
+  return slot
+ })
+ for(const i of [1,3]){
+  const arm=g.limbs[i],joint=new T.Group()
+  joint.position.y=-.31
+  for(const m of arm.children.slice(1,5)){
+   joint.add(m);m.position.y+=.31
+  }
+  arm.add(joint);arm.joint=joint
+  for(let n=0;n<4;n++)part(joint,0x685040,(i===1?1:-1)*.063,-.25-.03*n,.073,.064,.043,.115,stone)
+ }
+ g.raise=0
+}
+function syncMounts(g,p){
+ for(let k=1;k<=5;k++){
+  const slot=g.mounts[k]
+  slot.visible=p.bag[k]!=null&&!p.dead
+  if(!slot.visible)continue
+  if(!slot.model){
+   slot.model=weapon(k);slot.add(slot.model)
+   if(g===source)source=null
+  }
+  slot.model.visible=g.w!==k
+ }
+}
+// Two bone solve with an outward elbow pole and fixed segment lengths.
+const downAxis=new T.Vector3(0,-1,0)
+function bend(arm,target,side){
+ const axis=target.sub(arm.position)
+ const d=Math.min(.616,Math.max(.05,axis.length()))
+ axis.normalize()
+ const pole=new T.Vector3(side*.62,-1,-.58)
+ pole.addScaledVector(axis,-pole.dot(axis)).normalize().multiplyScalar(Math.sqrt(.31**2-d*d/4))
+ const upper=axis.multiplyScalar(d/2).clone().add(pole).normalize()
+ arm.quaternion.setFromUnitVectors(downAxis,upper)
+ const lower=axis.sub(pole).normalize().applyQuaternion(arm.quaternion.clone().invert())
+ arm.joint.quaternion.setFromUnitVectors(downAxis,lower)
+}
+function carryPose(g,p,blend,swing,attack,aid,reload,reach){
+ const w=g.w,gun=w>=3&&w<=5,long=gun&&w>=4,blade=w===1||w===2
+ const item=g.item,slot=g.mounts[w]
+ const up=p.id===id?ads:p.aiming
+ g.raise+=((up&&!p.swap&&!p.reload&&!p.use&&w?1:0)-g.raise)*blend
+ const a=g.raise
+ const travel=p.swap?(p.stowing?1-p.swap/14:p.swap/14):0
+ const motion=Math.min(1,travel/.73)
+ const f=motion*motion*(3-2*motion)
+ const contact=Math.min(1,(1-travel)/.27)
+ g.travel=f
+ const arc=Math.sin(f*Math.PI)
+ const wave=Math.sin(attack*Math.PI)
+ const tilt=(p.id===id?pitch:p.pitch||0)*a
+ item.scale.setScalar(mounts[w]?.[4]||1)
+ if(gun){
+  item.position.set(long?-.217:-.336+.145*a,1.03+.35*a-.115*reload,.335+.112*a)
+  item.rotation.set(.57*(1-a)+tilt-.135*attack+.23*reload,(long?.71:.21)*(1-a),-.13*(1-a)+.68*reload,'YXZ')
+ }else if(blade){
+  item.position.set(-.42+.204*wave,.803+.362*a+.31*wave,.238+.17*a+.23*wave)
+  item.rotation.set(.89*(1-a)-.38*a-1.6*wave+tilt,-.36+.32*a+.72*wave,.37-.68*wave,'YXZ')
+ }else{
+  item.position.set(-.075,1.1+.2*aid,.405)
+  item.rotation.set(0,.35,aid*.45)
+ }
+ if(slot&&f){
+  const pos=slot.position.clone()
+  if(slot.parent!==g)pos.applyQuaternion(slot.parent.quaternion).add(slot.parent.position)
+  item.position.lerp(pos,f)
+  item.position.x+=(long?(w===5?.48:-.41):blade?.06:-.138)*arc
+  item.position.y+=(long?.46:.18)*arc
+  item.quaternion.slerp(slot.parent===g?slot.quaternion:slot.parent.quaternion.clone().multiply(slot.quaternion),f)
+ }
+ const hand=(x,y,z)=>new T.Vector3(x,y,z).multiplyScalar(item.scale.x).applyQuaternion(item.quaternion).add(item.position)
+ const right=new T.Vector3(-.415,.713,.105+.22*swing+.46*wave+.245*reach)
+ const left=new T.Vector3(.415,.713,.105-.22*swing)
+ if(w){
+  const grip=hand(-.012,gun?-.095:-.02,w===3?-.069:-.02)
+  const assist=hand(.04,-.045,long?.31-.19*reload:.02)
+  const transfer=w===5||blade
+  if(transfer)left.lerp(grip,Math.min(1,f*2.7)*contact)
+  right.lerp(grip,transfer?Math.max(0,1-f*1.65):contact)
+  if(long||w>=6||w===3&&a)left.lerp(assist,(w===3?a:1)*(1-f))
+ }
+ bend(g.limbs[1],right,-1);bend(g.limbs[3],left,1)
+}
 function actor(p){
  const g=new T.Group(),skin=0xb96e47,jeans=0x293d53
  const shirt=[teal,roof,0xeca72e,0x434881,0x992d54,0x417747,0xf5ebca,0x403539,0x3689c7,0x963acf][p.id-1]
@@ -339,6 +444,7 @@ function actor(p){
  part(g,cream,0,1.961,0,.614,.02,.581,tube)
  g.hat=g.children.slice(hatStart)
  limbs(g,shirt,jeans,skin,true)
+ rigActor(g)
  g.marks=[]
  for(const [mask,parent,x,y,d,side] of [[1,g,.144,1.55,.227],[2,g,-.135,1.024,.25],[4,g.limbs[3],0,-.17,.146,1],[8,g.limbs[0],0,-.235,.143,-1],[4,g.limbs[1],0,-.17,.146,-1],[8,g.limbs[2],0,-.235,.143,1]]){
  for(const s of [-1,1]){
@@ -938,7 +1044,7 @@ bakeTown()
 const sky=createSky(scene,ambient,sun,part,stone,houses)
 const clockOrigin=origin
 const slotButtons=Array.from({length:8},(_,i)=>{
- const b=document.createElement('button');slots.append(b)
+ const b=document.createElement('button');(i>=1&&i<=5?document.querySelector('#belt'):slots).append(b)
  b.innerHTML='<b>'+i+'　'+(names[i]||treatment[i-5])+'</b>'+(i?'<img alt="" src="'+previewImages[i]+'">':'<div style="font-size:38px;text-align:center;padding:12px">✊</div>')+'<span></span>'
  b.onclick=()=>choose(i)
  return b
@@ -1071,8 +1177,15 @@ function showOutfit(player){
   mannequin.scale.setScalar(1)
  }
  mannequin.rotation.set(0,angle,0)
+ for(const slot of player.mounts.slice(1)){
+ const base=slot.parent===player?mannequin:mannequin.children[player.children.indexOf(slot.parent)]
+ const part=base.children[slot.parent.children.indexOf(slot)]
+ part.visible=slot.visible
+ if(slot.model)part.children[slot.children.indexOf(slot.model)].visible=slot.model.visible
+ }
  player.children.forEach((m,i)=>{
   const copy=mannequin.children[i]
+ if(m.joint)copy.children[m.children.indexOf(m.joint)].quaternion.copy(m.joint.quaternion)
   copy.visible=m.visible;copy.position.copy(m.position);copy.quaternion.copy(m.quaternion);copy.scale.copy(m.scale)
  })
  portraitCam.right=1.22*ratio;portraitCam.left=-portraitCam.right
@@ -1114,7 +1227,7 @@ function refreshBag(p){
  b.disabled=!!p.dead||!!p.time||!have||(dropping?i===0:(i===6&&p.hp===100)||(i===7&&!p.wounds&&!p.arm&&!p.leg))
  b.setAttribute('aria-pressed',String(i===p.w))
  const count=guns[i]&&have?' · '+p.bag[i]+' / '+guns[i].capacity:''
- b.lastElementChild.textContent=med?'× '+p.med[i-5]+' · '+(i===6?'+45 здоровья':'Снять ранения'):(!have?'Не найдено':i===p.w?'В руках':'Взять в руки')+count
+ b.lastElementChild.textContent=med?'× '+p.med[i-5]+' · '+(i===6?'+45 здоровья':'Снять ранения'):(!have?'Не найдено':i===p.w?'В руках':i<=2?'Ножны':i===3?'Кобура':'За спиной')+count
  if(dropping&&!b.disabled)b.lastElementChild.textContent='Выбросить'+count
  })
 }
@@ -1138,7 +1251,7 @@ function send(action){
  const down=(a,b)=>Number(keys.has(a)||keys.has(b))
  const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),z=down('KeyS','ArrowDown')-down('KeyW','ArrowUp')
  const c=Math.cos(yaw),s=Math.sin(yaw)
- socket.send(JSON.stringify({...(typeof action==='object'?action:{}),hold:firing,cmd:Number.isInteger(action)?action:undefined,x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch:pitch-kick,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',r:action==='KeyR',f:action==='attack'}))
+ socket.send(JSON.stringify({...(typeof action==='object'?action:{}),hold:firing,ads,cmd:Number.isInteger(action)?action:undefined,x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch:pitch-kick,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',r:action==='KeyR',f:action==='attack'}))
  dirty=false
 }
 setInterval(()=>send(),200)
@@ -1183,7 +1296,7 @@ document.onmousemove=e=>{
  dirty=true
 }
 canvas.oncontextmenu=e=>e.preventDefault()
-document.addEventListener('mouseup',e=>{if(e.button===0){firing=false;send()}if(e.button===2)ads=false;if(e.button===1)orbit=false})
+document.addEventListener('mouseup',e=>{if(e.button===0){firing=false;send()}if(e.button===2){ads=false;send()}if(e.button===1)orbit=false})
 canvas.onauxclick=e=>e.preventDefault()
 canvas.onmousedown=e=>{
  if(finished)return
@@ -1193,7 +1306,7 @@ canvas.onmousedown=e=>{
  if(free){capture();return}
  if(!locked)capture()
  const p=actors.get(id)?.target
- if(e.button===2){ads=true;return}
+ if(e.button===2){ads=true;send();return}
  if(p?.w>=3&&!p.mag&&!p.reload)sound(1)
  firing=p?.w>=4
  send('attack')
@@ -1348,14 +1461,14 @@ socket.onmessage=e=>{
  const spec=guns[me.w],previous=actors.get(id)?.target
  counter.hidden=!spec||!!me.dead
  if(spec){
- const label=me.reload?'ПЕРЕЗАРЯДКА':!me.mag?(me.reserve?'R · ПЕРЕЗАРЯДИТЬ':'НЕТ ПАТРОНОВ'):names[me.w].toUpperCase()+(me.w>=4?' · АВТО':' · ОДИН.')
+ const label=me.swap?(me.stowing?'УБИРАЮ':'ДОСТАЮ'):me.reload?'ПЕРЕЗАРЯДКА':!me.mag?(me.reserve?'R · ПЕРЕЗАРЯДИТЬ':'НЕТ ПАТРОНОВ'):names[me.w].toUpperCase()+(me.w>=4?' · АВТО':' · ОДИН.')
  counter.firstElementChild.textContent=label
  counter.querySelector('strong').textContent=String(me.mag).padStart(2,'0')
  counter.querySelector('span').textContent='/ '+me.reserve
  counter.lastElementChild.firstElementChild.style.transform='scaleX('+(me.reload?1-me.reload/spec.ticks:me.mag/spec.capacity)+')'
  if(previous&&!!previous.reload!==!!me.reload)sound(1)
  }
- if(!spec||me.dead){ads=false;kick=0}
+ if(!me.w||me.dead){ads=false;kick=0}
  const item=pickup(me,packet.loot,packet.ammo,packet.medical)
  prompt=item?(item.med?treatment[item.med]:item.box?'Патроны +'+Math.min(ammoAmount,maxReserve-me.reserve):names[gear[item.i]]):''
  }
@@ -1391,6 +1504,7 @@ socket.onmessage=e=>{
  firstWeapon.clear();firstWeapon.add(gripRig(held))
  }
  }
+ syncMounts(g,p)
  g.target=p
  for(const {mask,mark,cut,side} of g.marks){
  const match=!side||side===p.side
@@ -1479,15 +1593,7 @@ renderer.setAnimationLoop(t=>{
  const aid=p.use?Math.sin(Math.PI*p.time/(p.use===1?40:23)):0
  const reload=p.reload?Math.sin(Math.PI*p.reload/guns[p.w].ticks):0
  const attack=Math.max(0,((g.attack||0)-t)/220)
- if(p.w||attack||aid||reach)g.limbs[1].rotation.x=-1.42+.76*reach+.45*reload-.55*attack
- if(aid||reload||p.w>=4)g.limbs[3].rotation.x=-1.21-.25*aid
- const longGun=p.w>=4&&!p.use
- g.limbs[1].rotation.order=g.limbs[3].rotation.order='YXZ'
- g.limbs[1].rotation.y=longGun?.32:.48*aid
- g.limbs[3].rotation.y=longGun?-.66:-.78*aid
- g.limbs[3].scale.y=longGun?1.32:1
- g.item.position.set((longGun?-.18:-.42)+.34*aid,1.22-.36*reach-.17*reload+.08*aid,(longGun?.52:.65)-.23*aid)
- g.item.rotation.set(-attack*.48+.45*reach,.45*aid,reload*.72+aid*Math.sin(t*.02)*.44)
+ carryPose(g,p,blend,swing,attack,aid,reload,reach)
  g.scale.y+=((p.c?.68:1)-g.scale.y)*blend
  }
  if(watching){overhead(t);return}
@@ -1495,7 +1601,7 @@ renderer.setAnimationLoop(t=>{
  if(me){
  const p=me.target
  drawMap(p)
- const aiming=ads&&!free&&!orbit&&!p.use&&!p.dead&&!p.reload&&p.w>=3
+ const aiming=ads&&!free&&!orbit&&!p.use&&!p.dead&&!p.reload&&!p.swap&&p.w>=3
  zoom+=((aiming?1:0)-zoom)*blend
  const fov=58-zoom*(p.w>=4?30:21)
  if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
@@ -1525,15 +1631,16 @@ renderer.setAnimationLoop(t=>{
  firstWeapon.visible=!third&&!p.dead
  const strike=Math.max(0,((me.attack||0)-t)/220)
  const loading=p.reload?Math.sin(Math.PI*p.reload/guns[p.w].ticks):0
- const equip=Math.sin(p.gesture*Math.PI/10),aid=p.use?Math.sin(Math.PI*p.time/(p.use===1?40:23)):0
+ const equip=me.travel||Math.sin(p.gesture*Math.PI/10),aid=p.use?Math.sin(Math.PI*p.time/(p.use===1?40:23)):0
  const blade=!p.use&&(p.w===1||p.w===2)
  const support=firstWeapon.children[0]?.support
  if(support)support.position.set(.03*loading,-.16*loading,-.29*loading)
- firstWeapon.rotation.x=strike*(p.w>=3?.16:-1.04)-loading*.48-.47*equip+(blade?.78:0)
- firstWeapon.rotation.z=loading*.73+aid*Math.sin(t*.021)*.4
- firstWeapon.rotation.y=Math.PI+(.19*equip+.25*aid)+(blade?.22:p.w>=3?.22*(1-zoom):0)
+ const low=p.w&&!p.use?1-me.raise:0
+ firstWeapon.rotation.x=-(blade?-.38:.285)*low+strike*(p.w>=3?.16:-1.04)-loading*.48-.47*equip+(blade?.18:0)
+ firstWeapon.rotation.z=-.16*low+.43*equip+loading*.73+aid*Math.sin(t*.021)*.4
+ firstWeapon.rotation.y=Math.PI+(.19*equip+.25*aid)+(blade?.37:.53)*low
  const pistolOffset=p.w===3&&!p.use?.115*(1-zoom):0
- firstWeapon.position.set(.31*(1-zoom)-.24*aid,-.28+.057*zoom-.14*loading-.29*equip+.16*aid,-.66-.14*zoom-pistolOffset-(p.w<3?.28:0)*strike+kick*.8)
+ firstWeapon.position.set(.31*(1-zoom)-.24*aid+.19*equip,-.28+.057*zoom+.046*low-.14*loading-.64*equip+.16*aid,-.66-.14*zoom-pistolOffset-(p.w<3?.28:0)*strike+kick*.8)
  ray.at(distance,camera.position)
  camera.rotation.set(-tilt+flash*.038,heading,flash*.04*Math.sin(t*.043),'YXZ')
  aim.style.left=aim.style.top='50%'
