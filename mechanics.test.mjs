@@ -70,3 +70,35 @@ for(const i of [3,6]){
  assert.equal(sim.snapshot().ammo[i],false)
 }
 console.log('OK: pistol, carbine, ammo contention, reload lock, partial refill, dry fire, respawn')
+for(const [x,z] of houses){
+ const player={...spawn(1),x:x+2.5,z:z+6.05}
+ const sim=createWorld(new Map([[1,player]]))
+ function jump(dx,dz,steps,height){
+ for(let i=0;i<32;i++)sim.tick(player,{j:i===0,x:i<steps?dx:0,z:i<steps?dz:0})
+ assert.equal(player.y,height,JSON.stringify(player))
+ }
+ jump(0,-1,8,.79)
+ jump(-1,0,6,1.58)
+ jump(0,-1,12,2.96)
+ jump(0,-1,12,4.2)
+ // Cross the roof along the ridge, clear of the water tank.
+ for(let i=0;i<7;i++)sim.tick(player,{x:-1})
+ for(let i=0;i<60;i++)sim.tick(player,{z:-1})
+ assert.equal(player.y,0)
+}
+console.log('OK: crate, stacked crate, awning, roof, fall at all houses')
+for(const [zone,x,y,hp] of [[1,0,1.65,39],[2,0,1,66],[4,.42,1,78],[8,.17,.3,76]]){
+ const shooter={...spawn(1),x,z:4,w:3,mag:12}
+ const victim={...spawn(2),x:0,z:0}
+ const s=createWorld(new Map([[1,shooter],[2,victim]]))
+ s.tick(shooter,{a:Math.PI,pitch:Math.atan2(1.72-y,4),f:true})
+ assert.equal(victim.hp,hp)
+ assert.equal(victim.wounds,zone)
+ assert.equal(s.snapshot().events[0][5],2)
+ s.tick(victim,{x:1,f:true})
+ if(zone===8)assert.ok(victim.x<.11)
+ if(zone===4)assert.ok(victim.delay>12)
+ for(let n=0;n<125;n++)s.tick(victim,{})
+ assert.equal(victim.arm+victim.leg,0)
+}
+console.log('OK: head, torso, arms, legs and recovery')
