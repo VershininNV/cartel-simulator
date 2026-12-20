@@ -66,14 +66,14 @@ export function createWorld(players){
  items.push([k,n]);p.med[k-5]-=n
  }
  }
- if(slot&&!items.length)return
- const d={id:++serial,x:p.x,z:p.z,y:p.y,pack:!slot,items}
+ if(!items.length)return
+ const d={id:++serial,x:p.x,z:p.z,y:p.y,pack:!slot,items,owner:slot?null:p.id}
  if(slot){
  for(let n=0;n<6;n++)move(d,Math.sin(p.a)*.16,Math.cos(p.a)*.16,.19)
  p.gesture=10
  }
  d.y=floor(d)
- drops.set(d.id,{data:d,ttl:items.length?4500:250})
+ drops.set(d.id,{data:d,ttl:4500})
  }
  function takeItems(p,{take,slot}){
  const d=drops.get(take)?.data

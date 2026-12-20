@@ -196,9 +196,10 @@ function actor(p){
  part(g,wood,0,1.04,side*.242,.101,.81,.053,box,-.68)
  part(g,ink,side*.17,.65,-.219,.22,.17,.045)
  }
- part(g,0x99512f,0,1.022,-.31,.53,.48,.19)
- part(g,wood,0,1.16,-.414,.56,.22,.06)
- part(g,gold,0,1.066,-.45,.085,.12,.02)
+ const wornPack=new T.Group();wornPack.name='wornPack';g.add(wornPack)
+ part(wornPack,0x99512f,0,1.022,-.31,.53,.48,.19)
+ part(wornPack,wood,0,1.16,-.414,.56,.22,.06)
+ part(wornPack,gold,0,1.066,-.45,.085,.12,.02)
  part(g,gold,0,.72,.24,.16,.105,.045)
  part(g,wood,.33,.72,0,.15,.22,.34)
  part(g,0xd69343,0,1.85,0,1.05,.08,1.05,tube)
@@ -417,28 +418,57 @@ const boxes=houses.map(([x,z])=>{
 const radar=document.querySelector('#radar'),mapCtx=radar.getContext('2d')
 const hurt=document.querySelector('#hurt'),injury=document.querySelector('#injury')
 let flash=0
-function drawMap(p){
- const ctx=mapCtx
- ctx.setTransform(1,0,0,1,180,180)
- ctx.fillStyle='#192928ee';ctx.fillRect(-180,-180,360,360)
- ctx.save()
- ctx.scale(4.4,4.4);ctx.translate(-p.x,-p.z)
- ctx.fillStyle='#996743';ctx.fillRect(-48,-48,96,96)
- ctx.fillStyle='#daa86d';ctx.fillRect(-48,-4,96,8);ctx.fillRect(-4,-48,8,96)
- for(const [x,z] of houses){
- ctx.fillStyle='#452e26';ctx.fillRect(x-4.3,z-3.3,8.6,6.6)
- ctx.fillStyle='#fde2ac';ctx.fillRect(x-3.9,z-2.9,7.8,5.8)
- ctx.fillStyle='#33817a';ctx.fillRect(x-1,z+2,2,1.6)
+// Bake the static town once. Live markers use the same camera projection.
+const atlas=document.createElement('canvas'),lensMap=new T.OrthographicCamera(-84,84,84,-84,.1,350)
+atlas.width=atlas.height=1536
+function bakeTown(){
+ lensMap.position.set(55,120,100);lensMap.lookAt(0,0,0)
+ const fog=scene.fog,hidden=[...pickups,...meds,...boxes].filter(g=>g.visible)
+ try{
+  hidden.forEach(g=>g.visible=false);scene.fog=null
+  renderer.setPixelRatio(1);renderer.setSize(atlas.width,atlas.height,false)
+  renderer.render(scene,lensMap)
+  atlas.getContext('2d').drawImage(canvas,0,0)
+ }finally{
+  hidden.forEach(g=>g.visible=true);scene.fog=fog;onresize()
  }
- for(const [key,g] of actors)if(key!==id&&!g.target.dead){
- ctx.beginPath();ctx.arc(g.position.x,g.position.z,1.13,0,Math.PI*2)
- ctx.fillStyle='#cf3c2a';ctx.fill();ctx.strokeStyle='#fff4d5';ctx.lineWidth=.35;ctx.stroke()
+}
+function mapPoint(x,z){
+ const v=new T.Vector3(x,0,z).project(lensMap)
+ return [(1+v.x)*atlas.width/2,(1-v.y)*atlas.height/2]
+}
+function bearing(angle){
+ const [x,y]=mapPoint(-Math.sin(angle),-Math.cos(angle))
+ return Math.atan2(x-atlas.width/2,atlas.height/2-y)
+}
+function drawMap(p){
+ const ctx=mapCtx,[cx,cy]=mapPoint(p.x,p.z),zoom=.78
+ ctx.setTransform(1,0,0,1,180,180)
+ ctx.fillStyle='#192928';ctx.fillRect(-180,-180,360,360)
+ ctx.save()
+ ctx.scale(zoom,zoom);ctx.translate(-cx,-cy)
+ ctx.beginPath()
+ for(const [x,z] of [[-48,-48],[48,-48],[48,48],[-48,48]])ctx.lineTo(...mapPoint(x,z))
+ ctx.closePath();ctx.clip()
+ ctx.drawImage(atlas,0,0)
+ for(const [x,z] of houses){
+  const [u,v]=mapPoint(x,z+3.4)
+  ctx.beginPath();ctx.arc(u,v,4,0,Math.PI*2);ctx.fillStyle='#69f4de';ctx.fill()
+  ctx.strokeStyle='#183d39';ctx.lineWidth=2;ctx.stroke()
  }
  ctx.restore()
+ for(const [key,g] of actors)if(key!==id&&!g.target.dead){
+  const [u,v]=mapPoint(g.position.x,g.position.z)
+  ctx.beginPath();ctx.arc((u-cx)*zoom,(v-cy)*zoom,6,0,Math.PI*2)
+  ctx.fillStyle='#cf3c2a';ctx.fill();ctx.strokeStyle='#fff4d5';ctx.lineWidth=2;ctx.stroke()
+ }
  ctx.beginPath();ctx.arc(0,0,175,0,Math.PI*2);ctx.strokeStyle='#182a29';ctx.lineWidth=12;ctx.stroke()
- ctx.fillStyle='#192928';ctx.beginPath();ctx.arc(0,-153,18,0,Math.PI*2);ctx.fill()
- ctx.textAlign='center';ctx.fillStyle='#fff0c1';ctx.font='bold 22px Arial';ctx.fillText('N',0,-145)
- ctx.rotate(-yaw)
+ ctx.save()
+ const north=bearing(0)
+ ctx.rotate(north);ctx.translate(0,-153);ctx.rotate(-north)
+ ctx.fillStyle='#192928';ctx.beginPath();ctx.arc(0,0,18,0,Math.PI*2);ctx.fill()
+ ctx.textAlign='center';ctx.fillStyle='#fff0c1';ctx.font='bold 22px Arial';ctx.fillText('N',0,8)
+ ctx.restore();ctx.rotate(bearing(yaw))
  ctx.beginPath();ctx.moveTo(0,-19);ctx.lineTo(13,13);ctx.lineTo(0,7);ctx.lineTo(-13,13);ctx.closePath()
  ctx.lineWidth=4;ctx.stroke();ctx.fillStyle='#ffcb48';ctx.fill()
 }
@@ -516,6 +546,7 @@ function bleed(g,burst=false){
 }
 function fall(g,zone,side,sever){
  const corpse=g.clone()
+ corpse.getObjectByName('wornPack').visible=false
  corpse.visible=true;corpse.position.copy(g.position)
  const floor=terrain(g.position.x,g.position.y,g.position.z)
  const itemIndex=g.children.indexOf(g.item)
@@ -610,6 +641,7 @@ function makeIcons(){
  renderer.setClearColor(0,1);onresize()
 }
 makeIcons()
+bakeTown()
 const slotButtons=Array.from({length:8},(_,i)=>{
  const b=document.createElement('button');slots.append(b)
  b.innerHTML='<b>'+i+'　'+(names[i]||treatment[i-5])+'</b>'+(i?'<img alt="" src="'+previewImages[i]+'">':'<div style="font-size:38px;text-align:center;padding:12px">✊</div>')+'<span></span>'
@@ -664,7 +696,7 @@ function syncGround(list,p){
  nearKey=key;nearby.replaceChildren()
  for(const d of close){
  const title=document.createElement('strong')
- title.textContent=(d.pack?'Рюкзак':'На земле')+(d.items.length?'':' · пусто')
+ title.textContent=d.pack?'Рюкзак игрока №'+d.owner+' · '+d.items.length+' поз.':'На земле'
  nearby.append(title)
  function take(k,label,disabled){
  const btn=document.createElement('button');btn.textContent=label;btn.disabled=disabled||!!p.time||!!p.dead
@@ -673,7 +705,7 @@ function syncGround(list,p){
  }
  for(const [k,n] of d.items){
  const duplicate=k<=5&&p.bag[k]!=null
- take(k,itemName(k)+(k>=6?' × '+n:guns[k]?' · '+n:'')+(duplicate?' · уже есть':''),duplicate||(k===8&&p.reserve>=maxReserve))
+ take(k,itemName(k)+(k>=6?' × '+n:guns[k]?' · '+n+' / '+guns[k].capacity:'')+(duplicate?' · уже есть':k===8&&p.reserve>=maxReserve?' · запас полон':''),duplicate||(k===8&&p.reserve>=maxReserve))
  }
  if(d.items.length>1)take(0,'Забрать всё',!d.items.some(([k])=>k<=5?p.bag[k]==null:k!==8||p.reserve<maxReserve))
  }
@@ -814,7 +846,7 @@ button.onclick=()=>{
  boxes[i].visible=!packet.ammo[i]
  meds[i].visible=!packet.medical[i]
  })
- showHint(me,nearest?(nearest.pack?'Рюкзак игрока':itemName(nearest.items[0][0]))+(prompt?' · Shift+E — '+prompt:''):prompt)
+ showHint(me,nearest?(nearest.pack?'Рюкзак №'+nearest.owner+' · '+nearest.items.length+' поз.':itemName(nearest.items[0][0]))+(prompt?' · Shift+E — '+prompt:''):prompt)
  packet.objects.forEach((o,i)=>{
  const g=fauna[i];g.visible=!!o
  if(!o){g.dest=null;return}

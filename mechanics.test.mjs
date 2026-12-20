@@ -161,3 +161,24 @@ console.log('OK: inventory, switching, medical items, treatment and magazine ret
  assert.ok(b.cuts);assert.equal(b.holes,0)
 }
 console.log('OK: drops, death, contested loot, ammo overflow, automatic fire and cuts')
+for(const [kit,expected] of [
+ [{},[]],
+ [{w:3,mag:0,bag:[0,null,null,0,null,null]},[[3,0]]],
+ [{w:0,bag:[0,0,null,4,null,null]},[[1,0],[3,4]]],
+ [{reserve:9,med:[0,0,1]},[[7,1],[8,9]]]
+]){
+ const a={...spawn(1),x:0,z:0,w:4,mag:8}
+ const b={...spawn(2),x:0,z:-1.6,...kit}
+ const game=createWorld(new Map([[1,a],[2,b]]))
+ game.tick(a,{a:Math.PI,f:true})
+ assert.ok(b.dead)
+ for(let i=0;i<75;i++){game.tick(b,{});game.update()}
+ const drops=game.snapshot().drops
+ assert.equal(drops.length,expected.length?1:0)
+ if(!expected.length)continue
+ assert.equal(drops[0].owner,2)
+ assert.deepEqual(drops[0].items,expected)
+ game.tick(a,{transfer:{take:drops[0].id,slot:0}})
+ assert.equal(game.snapshot().drops.length,0)
+}
+console.log('OK: no empty backpacks, unloaded and holstered weapons, supplies and post-respawn search')
