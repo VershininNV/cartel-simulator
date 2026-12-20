@@ -29,8 +29,16 @@ output small{display:block;font-size:10px;letter-spacing:1.6px;margin-bottom:4px
 output i{position:absolute;height:3px;bottom:0;left:0;width:100%;background:#ffcb6b;transform-origin:left;transition:transform 60ms linear}
 output[hidden],footer[hidden]{display:none}
 @media(max-width:850px){footer{gap:7px;max-width:60vw}footer span:nth-child(n+5){display:none}}
+#nearby{margin-top:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-height:150px;overflow:auto}
+#nearby:empty{display:none}
+#nearby strong{color:#ffcb6b;margin-right:8px}
+#nearby button{font-size:13px;background:#315449}
+#bag .dropping button:enabled{border-color:#e89965}
+#voiceLine{position:fixed;bottom:30%;left:50%;transform:translateX(-50%);pointer-events:none;color:#fff4d6;text-shadow:0 2px 4px #150b04;font:bold 19px Arial;opacity:0;transition:opacity .15s}
 </style>
+<div id="voiceLine"></div>
 <div id="bag" hidden><article><header><h2>Инвентарь</h2><b id="stats"></b><button id="closeBag">Tab　×</button></header>
+<div id="nearby"></div><nav><button id="discard" aria-pressed="false">Выбросить предмет</button><span id="dropHelp">Выбери предмет, чтобы использовать</span></nav>
 <div id="slots"></div><small>КАМЕРА · V</small><nav id="modes"></nav>
 <p style="color:#c6cebd;margin-bottom:0">Удерживай колёсико мыши, чтобы осмотреть персонажа.</p></article></div>
 <aside hidden>САНТА-ЛУСИЯ　·　<span></span></aside>

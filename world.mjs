@@ -4,6 +4,14 @@ export const guns={3:{capacity:6,ticks:35},4:{capacity:8,ticks:50},5:{capacity:2
 export const treatment=['','Аптечка','Бинт']
 export const supplies=[2,1,2,1,2,1,2,1,2]
 export const ammoAmount=12,maxReserve=72
+export function withinReach(p,d){
+ if(Math.hypot(p.x-d.x,p.z-d.z)>2||Math.abs(p.y-d.y)>1.3)return false
+ for(let i=1;i<16;i++){
+ const x=p.x+(d.x-p.x)*i/16,z=p.z+(d.z-p.z)*i/16
+ if(solids.some(([u,v,w,h,top,base=0])=>top>p.y+1.35&&base<p.y+1.35&&Math.abs(x-u)<w/2&&Math.abs(z-v)<h/2))return false
+ }
+ return true
+}
 export function pickup(p,loot,ammo,medical=[]){
  if(p.y>1.3)return
  let best=2,result

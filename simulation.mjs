@@ -1,8 +1,8 @@
-import {houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies} from './world.mjs'
+import {houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
 import {Box3,Vector3,Ray} from 'three'
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function spawn(id){
- return {id,x:((id-1)%5-2)*1.6,z:Math.floor((id-1)/5)*2,a:Math.PI,y:0,v:0,c:false,hp:100,w:0,delay:0,dead:0,mag:0,reserve:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,null,null,null,null,null],med:[0,0,0],use:0,time:0,gesture:0}
+ return {id,x:((id-1)%5-2)*1.6,z:Math.floor((id-1)/5)*2,a:Math.PI,y:0,v:0,c:false,hp:100,w:0,delay:0,dead:0,mag:0,reserve:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,null,null,null,null,null],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
 }
 function equip(p,w){
  p.bag[p.w]=p.mag
@@ -29,7 +29,7 @@ const zones=[
 function trace(p,a,pitch,targets){
  const ray=new Ray(new Vector3(p.x,eye(p),p.z),new Vector3(Math.sin(a),-Math.tan(pitch),Math.cos(a)).normalize())
  const point=new Vector3(),box=new Box3(),up=new Vector3(0,1,0)
- let range=45,target,zone=0
+ let range=45,target,zone=0,side=1
  for(const b of obstacles)if(ray.intersectBox(b,point))range=Math.min(range,point.distanceTo(ray.origin))
  for(const q of targets){
  if(q===p||q.dead||dist(p,q)>range+1)continue
@@ -41,12 +41,59 @@ function trace(p,a,pitch,targets){
  box.max.set(x+w/2,(y+h/2)*scale,z+d/2)
  if(!local.intersectBox(box,point))continue
  const distance=point.distanceTo(local.origin)
- if(distance<range){range=distance;target=q;zone=part}
+ if(distance<range){range=distance;target=q;zone=part;side=Math.sign(x||point.x)||1}
  }
  }
- return {range:range*Math.cos(pitch),target,zone}
+ return {range:range*Math.cos(pitch),target,zone,side}
 }
 export function createWorld(players){
+ const drops=new Map()
+ let serial=0
+ function release(p,slot=0){
+ const items=[]
+ for(let k=1;k<=8;k++){
+ if(slot&&slot!==k)continue
+ if(k<=5){
+ if(p.bag[k]==null&&p.w!==k)continue
+ items.push([k,p.w===k?p.mag:p.bag[k]])
+ if(p.w===k)equip(p,0)
+ p.bag[k]=null
+ }else if(k===8){
+ const n=slot?Math.min(ammoAmount,p.reserve):p.reserve
+ if(n){items.push([k,n]);p.reserve-=n}
+ }else if(p.med[k-5]){
+ const n=slot?1:p.med[k-5]
+ items.push([k,n]);p.med[k-5]-=n
+ }
+ }
+ if(slot&&!items.length)return
+ const d={id:++serial,x:p.x,z:p.z,y:p.y,pack:!slot,items}
+ if(slot){
+ for(let n=0;n<6;n++)move(d,Math.sin(p.a)*.16,Math.cos(p.a)*.16,.19)
+ p.gesture=10
+ }
+ d.y=floor(d)
+ drops.set(d.id,{data:d,ttl:items.length?4500:250})
+ }
+ function takeItems(p,{take,slot}){
+ const d=drops.get(take)?.data
+ if(!d||!withinReach(p,d))return
+ d.items=d.items.filter(([k,n],index)=>{
+ if(slot!==0&&slot!==k)return true
+ if(k<=5){
+ if(p.bag[k]!=null)return true
+ p.bag[k]=n
+ if(!d.pack||!p.w)equip(p,k)
+ }else if(k===8){
+ const count=Math.min(maxReserve-p.reserve,n)
+ p.reserve+=count
+ if(n>count){d.items[index][1]-=count;return true}
+ }else p.med[k-5]+=n
+ p.gesture=10
+ return false
+ })
+ if(!d.items.length)drops.delete(d.id)
+ }
  const loot=houses.map(()=>0),ammo=houses.map(()=>0),medical=houses.map(()=>0),events=[]
  const objects=Array.from({length:18},(_,i)=>({x:(i%6-2.5)*1.5,z:i<12?-4-i*1.35:3+(i-12)*3,a:i*2.4,dead:0,vx:0,vz:0}))
  function tick(p,input){
@@ -55,6 +102,7 @@ export function createWorld(players){
  if(p.gesture)p.gesture--
  if(p.arm)p.arm--
  if(p.leg)p.leg--
+ if(p.bleed)p.bleed--
  const {x=0,z=0,a=p.a,pitch=0,c,j,e,f,r}=input
  p.a=a;p.c=!!c
  const base=floor(p)
@@ -71,12 +119,14 @@ export function createWorld(players){
  if(p.time){
  if(!--p.time){
  if(p.use===1)p.hp=Math.min(100,p.hp+45)
- else p.leg=p.arm=p.wounds=0
+ else p.leg=p.arm=p.wounds=p.cuts=p.holes=p.bleed=0
  p.med[p.use]--;p.use=0
  }
  return
  }
  const cmd=input.cmd
+ if(input.transfer){takeItems(p,input.transfer);return}
+ if(Number.isInteger(cmd)&&cmd>=11&&cmd<=18){release(p,cmd-10);return}
  if(cmd===6||cmd===7){
  const type=cmd-5
  if(p.med[type]&&(type===1?p.hp<100:p.wounds||p.arm||p.leg)){
@@ -112,33 +162,45 @@ export function createWorld(players){
  return
  }
  if(r&&spec&&p.mag<spec.capacity&&p.reserve){p.reload=spec.ticks;return}
- if(!f||p.delay)return
+ if((!f&&!(input.hold&&p.w>=4))||p.delay)return
  const gun=p.w>=3
  if(gun){if(!p.mag)return;p.mag--;p.bag[p.w]=p.mag}
- p.delay=(gun?(p.w===4?20:9):12)+(p.arm?7:0)
+ p.delay=(gun?(p.w===4?3:p.w===5?4:9):12)+(p.arm?7:0)
  const targets=[...players.values(),...objects.slice(0,12)]
- let range=p.w?2.45:1.55,target,zone=2
- if(gun)({range,target,zone}=trace(p,a,pitch,targets))
+ let range=p.w?2.45:1.55,target,zone=2,side=1
+ if(gun)({range,target,zone,side}=trace(p,a,pitch,targets))
  else for(const q of targets){
  if(q===p||q.dead)continue
  const dx=q.x-p.x,dz=q.z-p.z,d=dist(p,q)
  const along=dx*Math.sin(a)+dz*Math.cos(a)
- const side=Math.abs(dx*Math.cos(a)-dz*Math.sin(a))
- if(d>range||along<0||side>.96||Math.abs(p.y-(q.y||0))>1.25)continue
- const line=trace(p,Math.atan2(dx,dz),Math.atan2(eye(p)-(q.id?q.y+1:.42),d),[q])
+ const lateral=Math.abs(dx*Math.cos(a)-dz*Math.sin(a))
+ if(d>range||along<0||lateral>.96||Math.abs(p.y-(q.y||0))>1.25)continue
+ const height=q.id?q.y+(q.c?.68:1):.42
+ const line=trace(p,Math.atan2(dx,dz),Math.atan2(eye(p)-height,d),[q])
  if(!line.target)continue
+ const aimed=trace(p,a,pitch,[q])
+ zone=p.w&&aimed.target?aimed.zone:2;side=aimed.side
  target=q;range=d
  }
  if(target?.id){
  target.hp=Math.max(0,target.hp-Math.round([15,40,55,34,65,41][p.w]*({1:1.8,2:1,4:.65,8:.7}[zone])))
  target.wounds|=zone
+ if(p.w){
+ if(gun)target.holes|=zone
+ else target.cuts|=zone
+ target.bleed=gun?100:160
+ target.side=side;target.hitZone=zone
+ }
  if(zone===8)target.leg=125
  if(zone===4)target.arm=100
- if(!target.hp)target.dead=75
+ if(!target.hp){
+ release(target);target.dead=75;target.time=target.use=target.reload=0
+ }
  }else if(target)target.dead=300
- events.push([p.id,gun,!!target,range,pitch,target?.id||0,zone])
+ events.push([p.id,gun,!!target,range,pitch,target?.id||0,zone,p.w,!!target?.dead,side])
  }
  function update(){
+ for(const [id,d] of drops)if(!--d.ttl)drops.delete(id)
  loot.forEach((v,i)=>{if(v)loot[i]--})
  ammo.forEach((v,i)=>{if(v)ammo[i]--})
  medical.forEach((v,i)=>{if(v)medical[i]--})
@@ -162,7 +224,7 @@ export function createWorld(players){
  })
  }
  function snapshot(){
- return {players:[...players.values()],loot:loot.map(Boolean),ammo:ammo.map(Boolean),medical:medical.map(Boolean),objects:objects.map(o=>[+o.x.toFixed(2),+o.z.toFixed(2),+o.a.toFixed(2),o.dead]),events:events.splice(0)}
+ return {players:[...players.values()],drops:Array.from(drops.values(),entry=>entry.data),loot:loot.map(Boolean),ammo:ammo.map(Boolean),medical:medical.map(Boolean),objects:objects.map(o=>[+o.x.toFixed(2),+o.z.toFixed(2),+o.a.toFixed(2),o.dead]),events:events.splice(0)}
  }
  return {tick,update,snapshot,objects}
 }

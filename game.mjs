@@ -1,5 +1,5 @@
 import * as T from './three.module.js'
-import {houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment} from './world.mjs'
+import {houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
 import {weapon} from './models.mjs'
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.1,220)
 scene.background=new T.Color(0x97d6de)
@@ -232,14 +232,18 @@ function actor(p){
  }
  }
  g.marks=[]
- for(const [mask,parent,x,y,d] of [[1,g,.144,1.55,.227],[2,g,-.135,1.024,.25],[4,g.limbs[3],0,-.17,.146],[8,g.limbs[0],0,-.235,.143]]){
+ for(const [mask,parent,x,y,d,side] of [[1,g,.144,1.55,.227],[2,g,-.135,1.024,.25],[4,g.limbs[3],0,-.17,.146,1],[8,g.limbs[0],0,-.235,.143,-1],[4,g.limbs[1],0,-.17,.146,-1],[8,g.limbs[2],0,-.235,.143,1]]){
  for(const s of [-1,1]){
  const z=s===-1&&mask===2?-.426:s*d
  const mark=new T.Group();parent.add(mark);mark.position.set(x,y,z)
  part(mark,0x862b21,0,0,0,.152,.134,.03,stone,.27)
  part(mark,0x49191a,.015,.006,s*.014,.068,.071,.016,stone)
  part(mark,0x902821,-.027,-.068,0,.033,.098,.019,stone)
- g.marks.push({mask,mark})
+ const cut=new T.Group();parent.add(cut);cut.position.set(x,y,z);cut.rotation.z=.62
+ part(cut,0x76201a,0,0,0,.2,.04,.027)
+ part(cut,0xc3402a,.012,.008,s*.014,.149,.013,.008)
+ part(cut,0x862b21,-.055,-.038,0,.019,.082,.021,stone,-.62)
+ g.marks.push({mask,mark,cut,side})
  }
  }
  g.position.set(p.x,p.y,p.z);scene.add(g);actors.set(p.id,g)
@@ -312,14 +316,14 @@ function startMusic(){
 const menu=document.querySelector('section'),button=document.querySelector('section button'),hud=document.querySelector('aside')
 const aim=document.querySelector('#aim'),hint=document.querySelector('output'),canvas=renderer.domElement
 function showHint(p,prompt){
- let label='ПОДОБРАТЬ',title=prompt,key='E',progress=0
+ let label=nearest?.pack?'ОБЫСКАТЬ':'ПОДОБРАТЬ',title=prompt,key='E',progress=0
  if(p.dead){label='ВОЗРОЖДЕНИЕ';title=Math.ceil(p.dead/25)+' с';key='♥';progress=1-p.dead/75}
  else if(p.use){label='ПЕРВАЯ ПОМОЩЬ';title=p.use===1?'Лечение':'Перевязка';key='+';progress=1-p.time/(p.use===1?40:23)}
  else if(free){label='ОБЗОР';title='Вернуться в игру';key='ЛКМ'}
  else if(!prompt&&p.w>=3&&!p.mag&&!p.reload&&p.reserve){label='МАГАЗИН ПУСТ';title='Перезарядить';key='R'}
  hint.hidden=!title||!bag.hidden||orbit
  if(hint.hidden)return
- if(hint.querySelector('b').textContent!==title){
+ if(hint.querySelector('b').textContent!==title||hint.querySelector('small').textContent!==label){
  hint.querySelector('kbd').textContent=key
  hint.querySelector('small').textContent=label
  hint.querySelector('b').textContent=title
@@ -438,6 +442,107 @@ function drawMap(p){
  ctx.beginPath();ctx.moveTo(0,-19);ctx.lineTo(13,13);ctx.lineTo(0,7);ctx.lineTo(-13,13);ctx.closePath()
  ctx.lineWidth=4;ctx.stroke();ctx.fillStyle='#ffcb48';ctx.fill()
 }
+const transient=[],lineUI=document.querySelector('#voiceLine')
+let speechUntil=0,subtitleTimer
+function react(g,dead,blade,volume){
+ if(!effects||effects.state!=='running'||volume<.11)return
+ const now=performance.now()
+ if(!dead&&now<g.nextCry)return
+ g.nextCry=now+850
+ const t=effects.currentTime,duration=dead?1.15:.39
+ const osc=effects.createOscillator(),gain=effects.createGain()
+ osc.type='sawtooth'
+ osc.frequency.setValueAtTime(dead?165:121,t)
+ osc.frequency.exponentialRampToValueAtTime(dead?315:162,t+.075)
+ osc.frequency.exponentialRampToValueAtTime(dead?65:78,t+duration)
+ for(const hz of dead?[760,1200,2550]:[480,940,2100]){
+ const filter=effects.createBiquadFilter();filter.type='bandpass'
+ filter.frequency.value=hz;filter.Q.value=6
+ osc.connect(filter).connect(gain)
+ }
+ gain.gain.setValueAtTime(.001,t)
+ gain.gain.linearRampToValueAtTime(volume*(dead?.45:.31),t+.045)
+ gain.gain.exponentialRampToValueAtTime(.001,t+duration)
+ gain.connect(effects.destination);osc.start(t);osc.stop(t+duration)
+ if(blade){
+ const src=effects.createBufferSource(),hp=effects.createBiquadFilter(),level=effects.createGain()
+ src.buffer=noise;hp.type='highpass';hp.frequency.value=3400
+ level.gain.setValueAtTime(volume*.14,t);level.gain.exponentialRampToValueAtTime(.001,t+.18)
+ src.connect(hp).connect(level).connect(effects.destination);src.start(t);src.stop(t+.18)
+ }
+ if(!dead&&now<speechUntil)return
+ speechUntil=now+1550
+ const lines=dead?['¡Nooo!','¡Ay, Dios mío!']:['¡Mierda!','¡Carajo!','¡Maldita sea!','¡Joder!']
+ const phrase=lines[Math.floor(Math.random()*lines.length)]
+ lineUI.textContent=phrase;lineUI.style.opacity=1
+ clearTimeout(subtitleTimer);subtitleTimer=setTimeout(()=>lineUI.style.opacity=0,1400)
+ if(window.speechSynthesis&&window.SpeechSynthesisUtterance){
+ const voice=speechSynthesis.getVoices().find(v=>v.lang.startsWith('es'))
+ const utterance=new SpeechSynthesisUtterance(phrase)
+ if(voice)utterance.voice=voice
+ utterance.lang=voice?.lang||'es-MX';utterance.volume=volume*.85
+ utterance.pitch=dead?1.15:.78;utterance.rate=dead?.83:1.16
+ if(dead)speechSynthesis.cancel()
+ if(!speechSynthesis.speaking)speechSynthesis.speak(utterance)
+ }
+}
+function terrain(x,y,z){
+ let floor=indoors({x,y,z})?.084:.034
+ for(const [u,v,w,d,h] of solids)if(h<=y+.04&&Math.abs(x-u)<w/2&&Math.abs(z-v)<d/2)floor=Math.max(floor,h+.012)
+ return floor
+}
+function animateFor(model,duration,step){
+ scene.add(model);transient.push({model,duration,step,start:performance.now()})
+}
+function bleed(g,burst=false){
+ const p=g.target,side=p.side||1
+ const height=({1:1.59,2:1,4:.99,8:.4}[p.hitZone]||1)*(p.c?.68:1)
+ const lateral=side*(p.hitZone===4?.42:.16)
+ const x=g.position.x+Math.cos(p.a)*lateral+.23*Math.sin(p.a)
+ const z=g.position.z-Math.sin(p.a)*lateral+.23*Math.cos(p.a)
+ const y=g.position.y+height,speed=burst?1.65:.35,vx=(Math.random()-.5)*speed,vz=(Math.random()-.5)*speed
+ const floor=terrain(x,p.y,z),vy=burst?1.25:0
+ const land=(vy+Math.sqrt(vy*vy+19.6*Math.max(0,y-floor)))/9.8
+ const drop=part(scene,0x881e19,x,y,z,.046,.09,.046,stone)
+ const radius=.07+Math.random()*.11
+ animateFor(drop,6,(age)=>{
+ const t=Math.min(land,age)
+ drop.position.set(x+vx*t,Math.max(floor,y+vy*t-4.9*t*t),z+vz*t)
+ if(age>=land){
+ const r=radius*Math.min(1,(age-land)*9,6-age)
+ drop.scale.set(r,.012,r*.74)
+ }
+ })
+}
+function fall(g,zone,side,sever){
+ const corpse=g.clone()
+ corpse.visible=true;corpse.position.copy(g.position)
+ const floor=terrain(g.position.x,g.position.y,g.position.z)
+ const itemIndex=g.children.indexOf(g.item)
+ if(itemIndex>=0)corpse.children[itemIndex].visible=false
+ const limb=zone===8?(side>0?2:0):(side>0?3:1)
+ if(sever&&[1,4,8].includes(zone)){
+ const loose=new T.Group()
+ const pieces=zone===1?corpse.children.filter(m=>m.position.y>1.41):[corpse.children[g.children.indexOf(g.limbs[limb])]]
+ const center=zone===1?new T.Vector3(0,1.68,0):pieces[0].position.clone()
+ const origin=corpse.localToWorld(center.clone())
+ for(const m of pieces){m.position.sub(center);loose.add(m)}
+ loose.position.copy(origin)
+ animateFor(loose,6,age=>{
+ const u=Math.min(1,age)
+ loose.position.set(origin.x+side*u,Math.max(floor+.19,origin.y+2.6*u-5*u*u),origin.z+.53*u)
+ loose.rotation.set(u*4.6,g.target.a+u*2,u*1.6)
+ loose.scale.setScalar(Math.min(1,6-age))
+ })
+ }
+ const start=corpse.position.y
+ animateFor(corpse,6,age=>{
+ const u=Math.min(1,age*2.7)
+ corpse.rotation.x=-1.52*u*u
+ corpse.position.y=Math.max(floor+.24*u,start-5*age*age)
+ corpse.scale.setScalar(Math.min(1,6-age))
+ })
+}
 function impact(local,head){
  if(!effects||effects.state!=='running')return
  const t=effects.currentTime
@@ -515,20 +620,89 @@ const ammoTile=document.createElement('button')
 ammoTile.disabled=true;ammoTile.style.opacity='1'
 ammoTile.innerHTML='<b>Запас патронов</b><img alt="" src="'+previewImages[8]+'"><span></span>'
 slots.append(ammoTile)
+let firing=false,dropping=false,nearest=null,nearKey=''
+const nearby=document.querySelector('#nearby'),discard=document.querySelector('#discard')
+const ground=new Map()
+const itemName=k=>names[k]||treatment[k-5]||'Патроны'
+function groundModel(d){
+ const g=new T.Group()
+ if(d.pack){
+ part(g,0x874624,0,.32,0,.65,.6,.36)
+ for(const side of [-1,1]){
+ part(g,wood,0,.36,side*.195,.61,.35,.08)
+ part(g,0xbe733d,0,.49,side*.22,.64,.19,.075)
+ for(const x of [-.19,.19]){
+ part(g,ink,x,.3,side*.26,.059,.43,.045)
+ part(g,gold,x,.37,side*.29,.086,.07,.022)
+ }
+ }
+ part(g,ink,0,.65,0,.28,.08,.08)
+ }else{
+ const k=d.items[0][0],m=k===8?boxes[0].clone():weapon(k)
+ m.visible=true;m.position.set(0,.23,0);m.rotation.y=1.3;g.add(m)
+ }
+ const ring=new T.Mesh(new T.RingGeometry(.44,.475,24),groundRing)
+ ring.rotation.x=-Math.PI/2;ring.position.y=.018;g.add(ring)
+ g.base=d.y+.085;g.position.set(d.x,g.base,d.z);g.born=performance.now();scene.add(g)
+ return g
+}
+const groundRing=new T.MeshBasicMaterial({color:0xffcb6b,transparent:true,opacity:.75})
+function syncGround(list,p){
+ const ids=new Set(list.map(d=>d.id))
+ for(const [key,g] of ground)if(!ids.has(key)){
+ scene.remove(g);g.children.at(-1).geometry.dispose();ground.delete(key)
+ }
+ const close=[]
+ for(const d of list){
+ if(!ground.has(d.id))ground.set(d.id,groundModel(d))
+ if(Math.abs(p.x-d.x)<2.1&&Math.abs(p.z-d.z)<2.1&&withinReach(p,d))close.push(d)
+ }
+ close.sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))
+ nearest=close[0]
+ const key=JSON.stringify([close,p.bag,p.reserve,!!p.dead,!!p.time])
+ if(key===nearKey)return
+ nearKey=key;nearby.replaceChildren()
+ for(const d of close){
+ const title=document.createElement('strong')
+ title.textContent=(d.pack?'Рюкзак':'На земле')+(d.items.length?'':' · пусто')
+ nearby.append(title)
+ function take(k,label,disabled){
+ const btn=document.createElement('button');btn.textContent=label;btn.disabled=disabled||!!p.time||!!p.dead
+ btn.onclick=()=>send({take:d.id,slot:k})
+ nearby.append(btn)
+ }
+ for(const [k,n] of d.items){
+ const duplicate=k<=5&&p.bag[k]!=null
+ take(k,itemName(k)+(k>=6?' × '+n:guns[k]?' · '+n:'')+(duplicate?' · уже есть':''),duplicate||(k===8&&p.reserve>=maxReserve))
+ }
+ if(d.items.length>1)take(0,'Забрать всё',!d.items.some(([k])=>k<=5?p.bag[k]==null:k!==8||p.reserve<maxReserve))
+ }
+}
+function setDrop(v){
+ dropping=v;slots.classList.toggle('dropping',v)
+ discard.setAttribute('aria-pressed',String(v));discard.textContent=v?'Отменить':'Выбросить предмет'
+ document.querySelector('#dropHelp').textContent=v?'Выбери, что выбросить · патроны по 12':'Выбери предмет, чтобы использовать'
+ if(actors.get(id))refreshBag(actors.get(id).target)
+}
+discard.onclick=()=>setDrop(!dropping)
+ammoTile.onclick=()=>choose(8)
 function choose(i){
- if(slotButtons[i]?.disabled)return
+ if((i===8?ammoTile:slotButtons[i])?.disabled)return
+ if(dropping){send(10+i);setDrop(false);return}
  send(i)
  if(!bag.hidden)toggleBag(false)
 }
 function refreshBag(p){
+ ammoTile.disabled=!dropping||!p.reserve||!!p.dead||!!p.time
  document.querySelector('#stats').textContent='♥ '+p.hp+' / 100'
  ammoTile.lastElementChild.textContent=p.reserve+' / '+maxReserve+' · Общий запас'
  slotButtons.forEach((b,i)=>{
  const med=i>5,have=med?p.med[i-5]:p.bag[i]!=null
- b.disabled=!!p.dead||!!p.time||!have||(i===6&&p.hp===100)||(i===7&&!p.wounds&&!p.arm&&!p.leg)
+ b.disabled=!!p.dead||!!p.time||!have||(dropping?i===0:(i===6&&p.hp===100)||(i===7&&!p.wounds&&!p.arm&&!p.leg))
  b.setAttribute('aria-pressed',String(i===p.w))
  const count=guns[i]&&have?' · '+p.bag[i]+' / '+guns[i].capacity:''
  b.lastElementChild.textContent=med?'× '+p.med[i-5]+' · '+(i===6?'+45 здоровья':'Снять ранения'):(!have?'Не найдено':i===p.w?'В руках':'Взять в руки')+count
+ if(dropping&&!b.disabled)b.lastElementChild.textContent='Выбросить'+count
  })
 }
 function setView(i){
@@ -541,7 +715,7 @@ views.forEach((name,i)=>{
 })
 setView(view)
 function toggleBag(open){
- bag.hidden=!open;ads=orbit=false;keys.clear();send()
+ bag.hidden=!open;ads=orbit=firing=false;setDrop(false);keys.clear();send()
  if(open){free=true;document.exitPointerLock?.()}
  else capture()
 }
@@ -551,7 +725,7 @@ function send(action){
  const down=(a,b)=>Number(keys.has(a)||keys.has(b))
  const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),z=down('KeyS','ArrowDown')-down('KeyW','ArrowUp')
  const c=Math.cos(yaw),s=Math.sin(yaw)
- socket.send(JSON.stringify({cmd:Number.isInteger(action)?action:undefined,x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch:pitch-kick,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',r:action==='KeyR',f:action==='attack'}))
+ socket.send(JSON.stringify({...(typeof action==='object'?action:{}),hold:firing,cmd:Number.isInteger(action)?action:undefined,x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch:pitch-kick,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',r:action==='KeyR',f:action==='attack'}))
  dirty=false
 }
 setInterval(()=>send(),200)
@@ -562,19 +736,24 @@ onkeydown=e=>{
  if(e.code==='KeyV'){setView((view+1)%3);return}
  if(/^Digit[0-7]$/.test(e.code)){choose(Number(e.code.slice(-1)));return}
  if(!bag.hidden)return
+ if(e.code==='KeyE'&&nearest&&!e.shiftKey){
+ if(nearest.pack||nearest.items.some(([k])=>k<=5&&actors.get(id)?.target.bag[k]!=null))toggleBag(true)
+ else send({take:nearest.id,slot:0})
+ return
+ }
  if(e.code==='KeyM'){music.click();return}
- if(e.code==='Escape'){free=true;return}
+ if(e.code==='Escape'){free=true;ads=orbit=firing=false;send();return}
  if(e.code==='Space')e.preventDefault()
  keys.add(e.code);send(e.code)
 }
 onkeyup=e=>{keys.delete(e.code);send()}
-onblur=()=>{ads=orbit=false;keys.clear();send()}
+onblur=()=>{ads=orbit=firing=false;keys.clear();send()}
 function capture(){
  free=false
  try{canvas.requestPointerLock?.()?.catch(()=>{})}catch{}
 }
 document.onpointerlockchange=()=>{
- if(locked&&!document.pointerLockElement){free=true;ads=orbit=false}
+ if(locked&&!document.pointerLockElement){free=true;ads=orbit=firing=false;send()}
  locked=document.pointerLockElement===canvas
 }
 document.onmousemove=e=>{
@@ -585,17 +764,18 @@ document.onmousemove=e=>{
  dirty=true
 }
 canvas.oncontextmenu=e=>e.preventDefault()
-document.addEventListener('mouseup',e=>{if(e.button===2)ads=false;if(e.button===1)orbit=false})
+document.addEventListener('mouseup',e=>{if(e.button===0){firing=false;send()}if(e.button===2)ads=false;if(e.button===1)orbit=false})
 canvas.onauxclick=e=>e.preventDefault()
 canvas.onmousedown=e=>{
  if(!id||!bag.hidden)return
- if(e.button===1){e.preventDefault();orbit=true;ads=false;orbitYaw=yaw;orbitPitch=.18;if(!locked)capture();return}
+ if(e.button===1){e.preventDefault();orbit=true;ads=firing=false;send();orbitYaw=yaw;orbitPitch=.18;if(!locked)capture();return}
  if(orbit||![0,2].includes(e.button))return
  if(free){capture();return}
  if(!locked)capture()
  const p=actors.get(id)?.target
  if(e.button===2){ads=true;return}
  if(p?.w>=3&&!p.mag&&!p.reload)sound(1)
+ firing=p?.w>=4
  send('attack')
 }
 button.disabled=false;button.textContent='Войти на карту  →'
@@ -609,6 +789,8 @@ button.onclick=()=>{
  if(packet.id){id=packet.id;return}
  const data=packet.players,me=data.find(p=>p.id===id)
  if(!me)return
+ syncGround(packet.drops,me)
+ if(me.dead||me.time||me.reload||me.w<4)firing=false
  menu.hidden=true;hud.hidden=false;aim.hidden=orbit||!bag.hidden
  refreshBag(me)
  radar.hidden=false
@@ -617,7 +799,7 @@ button.onclick=()=>{
  const spec=guns[me.w],previous=actors.get(id)?.target
  counter.hidden=!spec||!!me.dead
  if(spec){
- const label=me.reload?'ПЕРЕЗАРЯДКА':!me.mag?(me.reserve?'R · ПЕРЕЗАРЯДИТЬ':'НЕТ ПАТРОНОВ'):names[me.w].toUpperCase()
+ const label=me.reload?'ПЕРЕЗАРЯДКА':!me.mag?(me.reserve?'R · ПЕРЕЗАРЯДИТЬ':'НЕТ ПАТРОНОВ'):names[me.w].toUpperCase()+(me.w>=4?' · АВТО':' · ОДИН.')
  counter.firstElementChild.textContent=label
  counter.querySelector('strong').textContent=String(me.mag).padStart(2,'0')
  counter.querySelector('span').textContent='/ '+me.reserve
@@ -632,7 +814,7 @@ button.onclick=()=>{
  boxes[i].visible=!packet.ammo[i]
  meds[i].visible=!packet.medical[i]
  })
- showHint(me,prompt)
+ showHint(me,nearest?(nearest.pack?'Рюкзак игрока':itemName(nearest.items[0][0]))+(prompt?' · Shift+E — '+prompt:''):prompt)
  packet.objects.forEach((o,i)=>{
  const g=fauna[i];g.visible=!!o
  if(!o){g.dest=null;return}
@@ -660,9 +842,21 @@ button.onclick=()=>{
  }
  }
  g.target=p
+ for(const {mask,mark,cut,side} of g.marks){
+ const match=!side||side===p.side
+ mark.visible=match&&!!(p.holes&mask)
+ cut.visible=match&&!!(p.cuts&mask)
+ }
  }
  for(const [key,g] of actors)if(!data.some(p=>p.id===key)){scene.remove(g);actors.delete(key)}
- for(const [who,gun,hit,range,angle,victim,zone] of packet.events){
+ for(const [who,gun,hit,range,angle,victim,zone,weaponId,fatal,side] of packet.events){
+ const struck=actors.get(victim)
+ if(struck){
+ const v=struck.target,volume=1/(1+Math.hypot(me.x-v.x,me.z-v.z)*.19)
+ react(struck,fatal,weaponId===1||weaponId===2,volume)
+ if(weaponId)for(let k=0;k<6;k++)bleed(struck,true)
+ if(fatal)fall(struck,zone,side,weaponId>=2)
+ }
  if(victim&&actors.has(victim))actors.get(victim).flinch=performance.now()+360
  if(victim===id){flash=1;impact(true,zone===1)}
  if(who===id&&hit)impact(false,zone===1)
@@ -672,7 +866,7 @@ button.onclick=()=>{
  if(who===id&&hit)hitUntil=g.attack
  if(gun){
  const shooter=g.target
- sound(shooter.w,1/(1+Math.hypot(me.x-shooter.x,me.z-shooter.z)*.12))
+ sound(weaponId,1/(1+Math.hypot(me.x-shooter.x,me.z-shooter.z)*.12))
  if(who===id){
  kick=Math.min(.18,kick+(shooter.w===4?.108:.062)*(1-.42*zoom))
  pitch=Math.max(-1.15,pitch-kick*.13)
@@ -685,6 +879,7 @@ button.onclick=()=>{
  }
  }
  socket.onclose=()=>{
+ firing=false;syncGround([],{})
  bag.hidden=true;orbit=false
  radar.hidden=true;injury.textContent=''
  counter.hidden=true;ads=false;kick=zoom=0;camera.fov=58;camera.updateProjectionMatrix()
@@ -705,6 +900,16 @@ renderer.setAnimationLoop(t=>{
  aim.style.color=t<hitUntil?'#ff5429':'white'
  aim.textContent=t<hitUntil?'×':'+'
  pickups.forEach(g=>g.rotation.y=t*.0018)
+ for(const g of ground.values()){
+ const u=Math.min(1,Math.max(0,(t-g.born)/420))
+ g.scale.setScalar(.2+.8*u);g.rotation.y=(1-u)*1.6
+ g.position.y=g.base+Math.sin(u*Math.PI)*.23
+ }
+ for(let i=transient.length-1;i>=0;i--){
+ const fx=transient[i],age=Math.max(0,(t-fx.start)/1000)
+ if(age>=fx.duration){scene.remove(fx.model);transient.splice(i,1)}
+ else fx.step(age)
+ }
  fauna.forEach((g,i)=>{
  if(!g.dest)return
  const [x,z,a]=g.dest,dx=x-g.position.x,dz=z-g.position.z
@@ -721,7 +926,7 @@ renderer.setAnimationLoop(t=>{
  for(const g of actors.values()){
  const p=g.target,dx=p.x-g.position.x,dz=p.z-g.position.z
  g.visible=!p.dead
- for(const {mask,mark} of g.marks)mark.visible=!!(p.wounds&mask)
+ if(p.bleed&&!p.dead&&(!g.nextDrop||g.nextDrop<t)){bleed(g);g.nextDrop=t+230}
  const flinch=Math.max(0,((g.flinch||0)-t)/360)
  g.rotation.order='YXZ';g.rotation.x=-.24*Math.sin(flinch*Math.PI)
  g.rotation.z=p.leg?.065*Math.sin(t*.016):0

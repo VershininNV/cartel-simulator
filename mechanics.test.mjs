@@ -123,3 +123,41 @@ sim.tick(hero,{cmd:6})
 for(let n=0;n<40;n++)sim.tick(hero,{})
 assert.equal(hero.hp,87);assert.deepEqual(hero.med,[0,0,0])
 console.log('OK: inventory, switching, medical items, treatment and magazine retention')
+{
+ const a={...spawn(1),x:0,z:0,w:4,mag:5,bag:[0,0,null,null,5,null],reserve:29,med:[0,2,1]}
+ const b={...spawn(2),x:0,z:1.2,w:5,mag:20,bag:[0,null,null,null,null,20]}
+ const c={...spawn(3),x:25,z:25}
+ const game=createWorld(new Map([[1,a],[2,b],[3,c]]))
+ const items=()=>game.snapshot().drops
+ game.tick(a,{cmd:14})
+ assert.equal(a.w,0);assert.equal(a.bag[4],null)
+ const transfer={take:items()[0].id,slot:4}
+ game.tick(c,{transfer});assert.equal(c.w,0)
+ game.tick(a,{transfer});assert.equal(a.mag,5);assert.equal(items().length,0)
+ game.tick(a,{cmd:18});assert.equal(a.reserve,17)
+ game.tick(a,{transfer:{take:items()[0].id,slot:8}})
+ assert.equal(a.reserve,29)
+ for(let k=0;k<5;k++)game.tick(b,{a:Math.PI,hold:true})
+ assert.equal(b.mag,18);assert.ok(a.dead);assert.equal(a.holes,1)
+ const pack=items()[0];assert.ok(pack.pack)
+ assert.deepEqual(pack.items,[[1,0],[4,5],[6,2],[7,1],[8,29]])
+ Object.assign(c,{x:1,z:0})
+ game.tick(b,{transfer:{take:pack.id,slot:6}})
+ game.tick(c,{transfer:{take:pack.id,slot:6}})
+ assert.equal(b.med[1],2);assert.equal(c.med[1],0)
+ c.reserve=70
+ game.tick(c,{transfer:{take:pack.id,slot:0}})
+ assert.equal(c.reserve,72);assert.equal(c.bag[4],5)
+ assert.deepEqual(items()[0].items,[[8,27]])
+ game.tick(b,{transfer:{take:pack.id,slot:0}})
+ assert.equal(items().length,0)
+ for(let n=0;n<75;n++)game.tick(a,{})
+ assert.deepEqual(a.bag,spawn(1).bag);assert.equal(a.reserve,0)
+ Object.assign(c,{w:3,mag:6})
+ for(let n=0;n<15;n++)game.tick(c,{hold:true})
+ assert.equal(c.mag,6)
+ Object.assign(a,{w:2,a:0,x:0,z:0})
+ game.tick(a,{f:true})
+ assert.ok(b.cuts);assert.equal(b.holes,0)
+}
+console.log('OK: drops, death, contested loot, ammo overflow, automatic fire and cuts')

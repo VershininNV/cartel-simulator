@@ -26,9 +26,10 @@ sockets.on('connection',(s,req)=>{
  let input={},last=0
  s.on('message',data=>{
  try{
- const {x,z,a=p.a,pitch=0,c,j,e,f,r,cmd}=JSON.parse(data)
+ const {x,z,a=p.a,pitch=0,c,j,e,f,r,cmd,hold,take,slot}=JSON.parse(data)
  if(![x,z,a,pitch].every(Number.isFinite)||Math.abs(pitch)>1.5)return
- input={x,z,a,pitch,c,j:j||input.j,e:e||input.e,f:f||input.f,r:r||input.r,cmd:Number.isInteger(cmd)?cmd:input.cmd};last=Date.now()
+ const transfer=Number.isSafeInteger(take)&&Number.isInteger(slot)?{take,slot}:input.transfer
+ input={x,z,a,pitch,c,j:j||input.j,e:e||input.e,f:f||input.f,r:r||input.r,cmd:Number.isInteger(cmd)?cmd:input.cmd,hold:hold===true,transfer};last=Date.now()
  }catch{}
  })
  s.on('close',()=>players.delete(id))
@@ -36,6 +37,7 @@ sockets.on('connection',(s,req)=>{
  world.tick(p,Date.now()-last>1000?{}:input)
  input.j=input.e=input.f=input.r=false
  delete input.cmd
+ delete input.transfer
  }
  s.alive=true;s.on('pong',()=>s.alive=true)
 })
