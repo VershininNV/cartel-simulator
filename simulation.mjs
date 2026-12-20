@@ -53,8 +53,38 @@ function trace(p,a,pitch,targets){
  }
  return {range:range*Math.cos(pitch),target,zone,side}
 }
+// Routes use villa-local metres. Each civilian can retrace the route home.
+function household(v){
+ const routes=[
+  [[-6,-4.2],[0,-4.2],[0,.8],[-3,1],[-3,3]],
+  [[-4,-4.2],[0,-4.2],[0,.8],[3,1],[3,5],[5,5]],
+  [[6,-4.2],[0,-4.2],[0,.8],[-3.8,1],[-3.8,5],[2.5,5]],
+  [[4,-4.2],[0,-4.2],[0,.8],[6,1],[8,3],[6,5]],
+  [[1.8,-6],[0,-4.2],[0,.8],[-4.8,1],[-4.8,6],[-8,6]],
+  [[-8,8],[0,8],[8,8],[8,6],[4,6],[-4,6],[-8,6]],
+  [[4,1],[4,7],[9,7],[11,6],[11,-8],[9,-8],[9,1]]
+ ]
+ const people=routes.map((path,role)=>{
+  const route=path.map(([u,l])=>v.point(u,l))
+  const index=role<5?route.length-1:0
+  const [x,z]=route[index]
+  return {x,z,y:0,a:v.angle,role,route,index,dir:-1,wait:role<5?30+role*13:0,
+   id:role>=5?-(v.id*10+role):0,guard:role>=5,hp:80,dead:0,cool:0,state:0}
+ })
+ return {v,people,alert:false}
+}
+function walk(n,x,z,speed){
+ const dx=x-n.x,dz=z-n.z,d=Math.hypot(dx,dz)
+ if(d>.001){
+  n.a=Math.atan2(dx,dz)
+  n.x+=dx*Math.min(1,speed/d);n.z+=dz*Math.min(1,speed/d)
+ }
+ return d<=speed
+}
 export function createWorld(players){
  obstacles=buildObstacles()
+ const homes=villas.map(household)
+ const guards=homes.flatMap(h=>h.people.filter(n=>n.guard))
  const drops=new Map()
  let serial=0
  function release(p,slot=0){
@@ -176,7 +206,7 @@ export function createWorld(players){
  const gun=p.w>=3
  if(gun){if(!p.mag)return;p.mag--;p.bag[p.w]=p.mag}
  p.delay=(gun?(p.w===4?3:p.w===5?4:9):12)+(p.arm?7:0)
- const targets=[...players.values(),...objects.slice(0,12)]
+ const targets=[...players.values(),...objects.slice(0,12),...guards.filter(n=>dist(n,p)<46)]
  let range=p.w?2.45:1.55,target,zone=2,side=1
  if(gun)({range,target,zone,side}=trace(p,a,pitch,targets))
  else for(const q of targets){
@@ -192,7 +222,10 @@ export function createWorld(players){
  zone=p.w&&aimed.target?aimed.zone:2;side=aimed.side
  target=q;range=d
  }
- if(target?.id){
+ if(target?.guard){
+  target.hp-=Math.round([15,40,55,34,65,41][p.w]*(zone===1?1.8:1))
+  if(target.hp<=0)target.dead=750
+ }else if(target?.id){
  target.hp=Math.max(0,target.hp-Math.round([15,40,55,34,65,41][p.w]*({1:1.8,2:1,4:.65,8:.7}[zone])))
  target.wounds|=zone
  if(p.w){
@@ -209,7 +242,70 @@ export function createWorld(players){
  }else if(target)target.dead=300
  events.push([p.id,gun,!!target,range,pitch,target?.id||0,zone,p.w,!!target?.dead,side])
  }
+ function residents({v,people},intruders){
+  const alarm=intruders.length>0
+  for(const n of people){
+   if(n.dead){
+    n.state=5
+    if(!--n.dead){n.hp=80;n.state=0;n.cool=0}
+    continue
+   }
+   if(n.cool)n.cool--
+   if(n.guard&&alarm){
+    // Stop on the patrol path so a guard never shortcuts through a wall.
+    const candidates=intruders.filter(p=>dist(n,p)<17).sort((a,b)=>dist(n,a)-dist(n,b))
+    let seen=false
+    for(const p of candidates){
+     const a=Math.atan2(p.x-n.x,p.z-n.z),pitch=Math.atan2(eye(n)-p.y-(p.c?.72:1.04),dist(n,p))
+     if(p.dead||trace(n,a,pitch,candidates).target!==p)continue
+     n.a=a;seen=true
+     if(n.state!==3&&n.state!==4)n.cool=Math.max(30,n.cool)
+     n.state=3
+     if(!n.cool){
+      n.cool=38;n.state=4
+      p.hp=Math.max(0,p.hp-12)
+      if(!p.hp){release(p);p.dead=75;p.time=p.use=p.reload=0}
+      events.push([n.id,true,true,dist(n,p),pitch,p.id,2,3,!!p.dead,1])
+     }
+     break
+    }
+    if(seen)continue
+   }
+   if(!n.guard&&alarm){
+    n.wait=0;n.dir=-1
+    // First return to the last reached waypoint when walking outward.
+    if(n.state!==2&&n.state!==6&&n.outward)n.index=Math.max(0,n.index-1)
+    n.outward=false;n.state=2
+    if(walk(n,...n.route[n.index],.133)){
+     if(n.index)n.index--
+     else n.state=6
+    }
+    continue
+   }
+   if(n.wait){n.wait--;n.state=1;continue}
+   n.state=0
+   if(!walk(n,...n.route[n.index],n.guard?(alarm ? .137 : .069):([1,2].includes(n.role) ? .083 : .048)))continue
+   if(n.guard)n.index=(n.index+1)%n.route.length
+   else{
+    if(n.index===0||n.index===n.route.length-1){
+     n.dir=n.index===0?1:-1
+     n.wait=n.role===1||n.role===2?32:130
+     n.a=v.angle+(n.index?Math.PI:0)
+    }
+    n.index+=n.dir;n.outward=n.dir===1
+   }
+  }
+ }
  function update(){
+ for(const home of homes){
+  const {v}=home
+  const intruders=[...players.values()].filter(p=>{
+   const dx=Math.abs(p.x-v.x),dz=Math.abs(p.z-v.z)
+   return p.id!==v.id&&!p.dead&&(v.angle%Math.PI?dx<11&&dz<13:dx<13&&dz<11)
+  })
+  home.alert=!!intruders.length
+  residents(home,intruders)
+ }
  for(const [id,d] of drops)if(!--d.ttl)drops.delete(id)
  loot.forEach((v,i)=>{if(v)loot[i]--})
  ammo.forEach((v,i)=>{if(v)ammo[i]--})
@@ -235,7 +331,7 @@ export function createWorld(players){
  })
  }
  function snapshot(){
- return {players:[...players.values()],drops:Array.from(drops.values(),entry=>entry.data),loot:loot.map(Boolean),ammo:ammo.map(Boolean),medical:medical.map(Boolean),objects:objects.map(o=>[+o.x.toFixed(2),+o.z.toFixed(2),+o.a.toFixed(2),o.dead]),events:events.splice(0)}
+ return {homes:homes.map(h=>[h.alert,h.people.map(n=>[Math.round(n.x*100),Math.round(n.z*100),Math.round(n.a*100),n.state])]),players:[...players.values()],drops:Array.from(drops.values(),entry=>entry.data),loot:loot.map(Boolean),ammo:ammo.map(Boolean),medical:medical.map(Boolean),objects:objects.map(o=>[+o.x.toFixed(2),+o.z.toFixed(2),+o.a.toFixed(2),o.dead]),events:events.splice(0)}
  }
  return {tick,update,snapshot,objects}
 }

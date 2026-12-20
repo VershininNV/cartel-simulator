@@ -365,6 +365,103 @@ function startMusic(){
  }
  schedule();setInterval(schedule,90)
 }
+const sentries=new Map(),locals=villas.map(()=>[])
+const warning=document.createElement('div')
+warning.style.cssText='position:fixed;top:15%;left:50%;transform:translateX(-50%);background:#8c3026ee;color:#fff4d6;padding:10px 18px;border-radius:7px;pointer-events:none;z-index:2;text-align:center'
+warning.hidden=true;document.body.append(warning)
+function resident(v,r){
+ const g=new T.Group(),guard=r>=5,child=r===1||r===2
+ const shirt=[0x9b344c,0x348ab2,0xf5ab39,0x59804f,0x307672,0x313d39,0x313d39][r]
+ const skin=r%2?0xa35f3f:0xc88154,hair=0x392321
+ const body=(color,x,y,z,w,h,d,geo)=>part(g,color,x,y,z,w,h,d,geo)
+ g.limbs=[];g.scale.setScalar(child?(r===1?.71:.6):1)
+ body(shirt,0,1.03,0,.59,.74,.39)
+ body(skin,0,1.61,0,.45,.46,.42)
+ body(hair,0,1.83,-.025,.49,.15,.46)
+ body(hair,0,1.63,-.2,.47,r===0?.67:.3,.13)
+ for(const s of [-1,1]){
+  body(ink,s*.105,1.63,.213,.053,.06,.025)
+  const leg=new T.Group(),arm=new T.Group()
+  g.add(leg,arm);g.limbs.push(leg,arm)
+  leg.position.set(s*.16,.73,0);arm.position.set(s*.38,1.32,0)
+  part(leg,guard?ink:0x314555,0,-.31,0,.25,.64,.29)
+  part(leg,wood,0,-.64,.045,.26,.18,.38)
+  part(arm,shirt,0,-.16,0,.19,.38,.28)
+  part(arm,skin,0,-.49,0,.17,.33,.2)
+ }
+ body(wood,0,1.49,.215,.12,.028,.02)
+ if(guard){
+  body(ink,0,1.89,.06,.55,.18,.65)
+  body(ink,0,1.06,.18,.57,.53,.14)
+  body(colors[v.site],0,1.18,.26,.46,.095,.03)
+  body(gold,0,1.9,.39,.11,.1,.025)
+  const gun=weapon(3);gun.position.set(0,-.63,.05);gun.rotation.x=1.57;g.limbs[1].add(gun)
+  g.signal=body(0xff4029,0,2.4,0,.09,.38,.09)
+  g.dot=body(gold,0,2.1,0,.1,.1,.1)
+  sentries.set(-(v.id*10+r),g)
+ }else if(!r){
+  body(0xc4575d,0,.76,0,.86,.61,.8,tube)
+  body(cream,0,1.32,.21,.38,.065,.04)
+  body(0x71aa81,0,1,.48,.6,.11,.45)
+  for(const s of [-1,1])body(gold,s*.16,1.16,.5,.16,.22,.16,tube)
+ }else if(child){
+  body(cream,0,1.1,.21,.59,.13,.025)
+  if(r===1)body(teal,0,1.89,.1,.51,.12,.67)
+  else for(const s of [-1,1])body(hair,s*.29,1.73,-.08,.23,.28,.26,stone)
+ }else if(r===3){
+  body(0xe4b365,0,1.88,0,.96,.08,.96,tube)
+  body(0xd59f4f,0,2,0,.58,.21,.58,tube)
+  const hand=g.limbs[1]
+  part(hand,wood,0,-.57,.05,.058,1.44,.058)
+  part(hand,0xb6b0a5,0,-1.23,.05,.68,.08,.1)
+ }else{
+  body(0xae6335,0,1.03,.56,.78,.55,.62)
+  for(const s of [-1,1])body(0xf1ba75,s*.26,1.03,.88,.075,.55,.04)
+ }
+ scene.add(g);return g
+}
+function syncResidents(homes,me){
+ let text=''
+ homes.forEach(([alarm,people],i)=>{
+  const v=villas[i],near=Math.hypot(me.x-v.x,me.z-v.z)<52
+  if(alarm&&v.id===id)text='⚠ Вторжение на вашу виллу'
+  else if(alarm&&!text&&Math.abs(me.x-v.x)<(v.angle%Math.PI?11:13)&&Math.abs(me.z-v.z)<(v.angle%Math.PI?13:11))text='Чужая вилла · Охрана подняла тревогу'
+  people.forEach(([x,z,a,state],r)=>{
+   let g=locals[i][r]
+   if(!near){if(g)g.visible=false;return}
+   if(!g)g=locals[i][r]=resident(v,r)
+   if(!g.visible||!g.target)g.position.set(x/100,0,z/100)
+   g.visible=state!==5
+   g.target={x:x/100,z:z/100,y:0,a:a/100,state,w:3}
+  })
+ })
+ warning.hidden=!text||me.dead>0
+ if(warning.textContent!==text)warning.textContent=text
+}
+function animateResidents(t,blend){
+ for(const group of locals)group.forEach((g,r)=>{
+  if(!g.visible)return
+  const p=g.target,dx=p.x-g.position.x,dz=p.z-g.position.z
+  const step=Math.sin(t*(p.state===2?.017:.01)+r),stride=Math.min(.58,Math.hypot(dx,dz)*3)*step
+  g.position.x+=dx*blend;g.position.z+=dz*blend
+  g.rotation.y+=Math.atan2(Math.sin(p.a-g.rotation.y),Math.cos(p.a-g.rotation.y))*blend
+  g.position.y=Math.abs(stride)*.08
+  g.limbs.forEach((l,i)=>l.rotation.x=(i===0||i===3?1:-1)*stride)
+  const pose=a=>{g.limbs[1].rotation.x=a;g.limbs[3].rotation.x=a}
+  if(r>=5){
+   const aiming=p.state===3||p.state===4
+   g.signal.visible=g.dot.visible=aiming
+   if(aiming)pose(-1.57-Math.max(0,((g.attack||0)-t)/220)*.3)
+   else g.limbs[1].rotation.x=-.5
+  }else if(p.state===6){pose(-1.9);g.rotation.x=.22}
+  else{
+   g.rotation.x=0
+   if(r===0||r===4)pose(-1.03+(p.state===1?.12*step:0))
+   else if(r===3)g.limbs[1].rotation.x=p.state===1?-.3+.28*step:-.4
+   else if(p.state===1){pose(-1.4+step);g.position.y=.2*Math.abs(step)}
+  }
+ })
+}
 const menu=document.querySelector('section'),button=document.querySelector('section button'),hud=document.querySelector('aside')
 const aim=document.querySelector('#aim'),hint=document.querySelector('output'),canvas=renderer.domElement
 function showHint(p,prompt){
@@ -881,6 +978,7 @@ socket.onmessage=e=>{
  const packet=JSON.parse(e.data)
  const data=packet.players,me=data.find(p=>p.id===id)
  if(!me)return
+ syncResidents(packet.homes,me)
  syncGround(packet.drops,me)
  if(me.dead||me.time||me.reload||me.w<4)firing=false
  menu.hidden=true;hud.hidden=false;aim.hidden=orbit||!bag.hidden
@@ -952,8 +1050,8 @@ socket.onmessage=e=>{
  if(victim&&actors.has(victim))actors.get(victim).flinch=performance.now()+360
  if(victim===id){flash=1;impact(true,zone===1)}
  if(who===id&&hit)impact(false,zone===1)
- const g=actors.get(who)
- if(!g)continue
+ const g=actors.get(who)||sentries.get(who)
+ if(!g||who<0&&!g.visible)continue
  g.attack=performance.now()+220
  if(who===id&&hit)hitUntil=g.attack
  if(gun){
@@ -970,7 +1068,7 @@ socket.onmessage=e=>{
  }
  }
  }
-socket.addEventListener('close',()=>{document.exitPointerLock?.();menu.hidden=false;hud.hidden=radar.hidden=bag.hidden=aim.hidden=true})
+socket.addEventListener('close',()=>{document.exitPointerLock?.();warning.hidden=true;menu.hidden=false;hud.hidden=radar.hidden=bag.hidden=aim.hidden=true})
 let last=0
 const ray=new T.Ray(),bounds=solids.map(([x,z,w,d,h,b=0])=>new T.Box3(new T.Vector3(x-w/2,b,z-d/2),new T.Vector3(x+w/2,h,z+d/2)))
 renderer.setAnimationLoop(t=>{
@@ -1005,6 +1103,7 @@ renderer.setAnimationLoop(t=>{
  else{g.rotation.z-=dx*blend*2;g.rotation.x+=dz*blend*2;g.position.y=.45+.075*Math.sin(t*.009+i)}
  g.position.y+=elevation(g.position.x,g.position.z)
  })
+ animateResidents(t,blend)
  for(const g of actors.values()){
  const p=g.target,dx=p.x-g.position.x,dz=p.z-g.position.z
  g.visible=!p.dead
@@ -1076,6 +1175,10 @@ renderer.setAnimationLoop(t=>{
  }
  }else{
  camera.position.set(6+Math.sin(t*.00015)*4,5,14);camera.lookAt(-3,1,-9)
+ }
+ // Hide a model only while the camera is inside its personal space.
+ for(const group of locals)for(const g of group){
+  if(g?.visible&&camera.position.y<2.35&&Math.hypot(g.position.x-camera.position.x,g.position.z-camera.position.z)<.95)g.visible=false
  }
  sky(camera,(clockOrigin+t)/1000)
  renderer.render(scene,camera)

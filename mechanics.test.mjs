@@ -208,3 +208,38 @@ console.log('OK: no empty backpacks, unloaded and holstered weapons, supplies an
  assert.equal(hiker.y,elevation(hiker.x,hiker.z))
 }
 console.log('OK: town elevation, four roads, outer limits, slopes and landing')
+{
+ const {configure,villas}=await import('./world.mjs')
+ configure(Array.from({length:10},(_,i)=>i+1))
+ const owners=villas.map(v=>spawn(v.id))
+ const sim=createWorld(new Map(owners.map(p=>[p.id,p])))
+ const [owner,visitor]=owners
+ const at=(u,l)=>{[visitor.x,visitor.z]=villas[0].point(u,l)}
+ const step=n=>{for(let i=0;i<n;i++)sim.update();return sim.snapshot()}
+ const initial=step(1)
+ assert.equal(initial.homes.length,10)
+ assert.ok(initial.homes.every(([danger,people])=>!danger&&people.length===7))
+ const calm=step(180)
+ for(let r=0;r<7;r++)assert.notDeepEqual(calm.homes[0][1][r],initial.homes[0][1][r])
+ assert.equal(owner.hp,100)
+ at(0,12)
+ assert.equal(step(3).homes[0][0],false)
+ at(-6,-4.3)
+ const hidden=step(180)
+ assert.equal(hidden.homes[0][0],true)
+ assert.equal(visitor.hp,100)
+ assert.ok(hidden.homes[0][1].slice(0,5).every(n=>n[3]===6))
+ at(0,9)
+ assert.equal(step(20).events.length,0)
+ const attack=step(35)
+ assert.ok(visitor.hp<100&&visitor.hp>0)
+ assert.ok(attack.events.some(e=>e[0]<0&&e[5]===visitor.id))
+ assert.equal(owner.hp,100)
+ const hp=visitor.hp
+ at(0,13)
+ const safe=step(340)
+ assert.equal(visitor.hp,hp)
+ assert.ok(!safe.homes[0][0]&&safe.homes[0][1].every(n=>n[3]<2))
+ configure([])
+ console.log('OK: 70 residents, patrols, shelter, cover, warning delay, defence and stand-down')
+}
