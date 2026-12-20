@@ -2,7 +2,7 @@ import http from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {WebSocketServer} from 'ws'
 import {createWorld,spawn} from './simulation.mjs'
-const files={'/':'index.html','/game.mjs':'game.mjs','/world.mjs':'world.mjs','/models.mjs':'models.mjs'}
+const files={'/sky.mjs':'sky.mjs','/':'index.html','/game.mjs':'game.mjs','/world.mjs':'world.mjs','/models.mjs':'models.mjs'}
 for(const f of ['three.module.js','three.core.js']) files['/'+f]='node_modules/three/build/'+f
 const server=http.createServer(async(req,res)=>{
  const file=Object.hasOwn(files,req.url)&&files[req.url]
@@ -22,7 +22,7 @@ sockets.on('connection',(s,req)=>{
  while(players.has(id))id++
  const p=spawn(id)
  players.set(id,p)
- s.send(JSON.stringify({id}))
+ s.send(JSON.stringify({id,serverTime:Date.now()}))
  let input={},last=0
  s.on('message',data=>{
  try{

@@ -6,7 +6,9 @@ const timeout=setTimeout(()=>process.exit(1),6000)
 const clients=[]
 for(let i=1;i<=10;i++){
  const c=open();clients.push(c)
- assert.equal(JSON.parse((await once(c,'message'))[0]).id,i)
+ const hello=JSON.parse((await once(c,'message'))[0])
+ assert.equal(hello.id,i)
+ assert.ok(Math.abs(hello.serverTime-Date.now())<1000)
 }
 assert.equal((await once(open(),'close'))[0],4001)
 clients[0].send(JSON.stringify({x:1,z:0}))

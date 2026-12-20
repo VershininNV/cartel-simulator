@@ -1,5 +1,6 @@
 import * as T from './three.module.js'
-import {houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
+import {edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
+import {createSky} from './sky.mjs'
 import {weapon} from './models.mjs'
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.1,220)
 scene.background=new T.Color(0x97d6de)
@@ -10,10 +11,11 @@ renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFShadowMap
 onresize=()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(1.6,devicePixelRatio));renderer.setSize(innerWidth,innerHeight)}
 onresize()
-scene.add(new T.HemisphereLight(0xfffaff,0xffccb3,1.65))
+const ambient=new T.HemisphereLight(0xfffaff,0xffccb3,1.65)
+scene.add(ambient)
 const sun=new T.DirectionalLight(0xffe2ad,2.25)
-sun.position.set(-38,49,26);sun.castShadow=true
-Object.assign(sun.shadow.camera,{left:-70,right:70,top:70,bottom:-70,far:170})
+sun.position.set(-114,147,78);sun.castShadow=true
+Object.assign(sun.shadow.camera,{left:-145,right:145,top:145,bottom:-145,far:450})
 sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.035
 scene.add(sun)
 const box=new T.BoxGeometry(),stone=new T.DodecahedronGeometry(.5),tube=new T.CylinderGeometry(.45,.5,1,7)
@@ -35,10 +37,29 @@ function part(parent,color,x,y,z,w,h,d,geo=box,roll=0,yaw=0){
 let seed=87
 function rand(){seed=seed*16807%2147483647;return seed/2147483647}
 const wood=0x774632,teal=0x277274,roof=0xb34b32
-part(null,0xd99759,0,-.12,0,360,.22,360)
+const land=new T.PlaneGeometry(320,320,160,160).rotateX(-Math.PI/2)
+const verts=land.attributes.position,tones=[]
+for(let i=0;i<verts.count;i++){
+ const x=verts.getX(i),z=verts.getZ(i),h=elevation(x,z)
+ verts.setY(i,h-.01)
+ const color=new T.Color(0xd99759).lerp(new T.Color(0xb05d39),h*.065)
+ color.multiplyScalar(1+.045*Math.sin(x*.31)*Math.cos(z*.27))
+ tones.push(color.r,color.g,color.b)
+}
+land.setAttribute('color',new T.Float32BufferAttribute(tones,3))
+land.computeVertexNormals()
+const earth=new T.Mesh(land,new T.MeshStandardMaterial({flatShading:true,vertexColors:true}))
+earth.receiveShadow=earth.castShadow=true;scene.add(earth)
+for(const [x,z,w,d,h,y] of rocks){
+ part(null,rand()<.5?0x986047:0xaa7051,x,y+h*.21,z,w,h*1.52,d,stone)
+ for(let j=0;j<3;j++){
+ const u=x+Math.sin(j*2)*w*.51,v=z+Math.cos(j*2)*d*.51
+ part(null,0x885341,u,elevation(u,v),v,w*.4,h*.58,d*.43,stone,.15,j)
+ }
+}
 for(const a of [0,Math.PI/2]){
- part(null,0xeab577,0,0,0,110,.012,8,box,0,a)
- for(const i of [-2,2])part(null,0xd9a069,a?i:0,.009,a?0:i,109,.008,.28,box,0,a)
+ part(null,0xeab577,0,.003,0,214,.012,8,box,0,a)
+ for(const i of [-2,2])part(null,0xd9a069,a?i:0,.015,a?0:i,213,.008,.28,box,0,a)
 }
 houses.forEach(([x,z],i)=>{
  const facade=[0xffd49a,0xe98850,0x68ada0][i%3]
@@ -124,26 +145,27 @@ houses.forEach(([x,z],i)=>{
  if(i%2)part(null,0x364747,x+2,5,z,1.65,1.8,1.65,tube)
 })
 for(let i=0;i<78;i++){
- const a=i*2.4,r=74+rand()*40,h=9+rand()*34
+ const a=i*2.4,r=153+rand()*23,h=9+rand()*34
  part(null,[0xaa5441,0xc96a43,0x974737][i%3],Math.sin(a)*r,h*.27,Math.cos(a)*r,24,h,24,stone,rand()*.45,a)
 }
-for(let i=0;i<1900;i++){
- const [x,z,s]=cacti[i]||[rand()*112-56,rand()*112-56,.55+rand()]
+for(let i=0;i<4700;i++){
+ const [x,z,s]=cacti[i]||[rand()*206-103,rand()*206-103,.55+rand()]
  if(Math.min(Math.abs(x),Math.abs(z))<4.2||houses.some(([u,v])=>Math.abs(x-u)<5&&Math.abs(z-v)<5.6))continue
- if(i<110){
+ const base=elevation(x,z)
+ if(i<cacti.length){
  const green=i%2?0x397252:0x53804b
- part(null,green,x,1.6*s,z,.6*s,3.2*s,.6*s,tube)
+ part(null,green,x,base+1.6*s,z,.6*s,3.2*s,.6*s,tube)
  for(const u of [-1,1]){
- const y=(1.35+.32*u)*s
+ const y=base+(1.35+.32*u)*s
  part(null,green,x+u*.36*s,y,z,.39*s,s,.39*s,tube,1.57)
  part(null,green,x+u*.72*s,y+.43*s,z,.4*s,1.2*s,.4*s,tube)
  }
- }else if(i<430){
+ }else if(i<1050){
  for(let j=0;j<9;j++){
  const a=j*2.4
- part(null,j%2?0x95602c:0xe6b244,x+.22*Math.cos(a),.22*s,z-.22*Math.sin(a),.055,.66*s,.07,box,-rand()*1.25,a)
+ part(null,j%2?0x95602c:0xe6b244,x+.22*Math.cos(a),base+.22*s,z-.22*Math.sin(a),.055,.66*s,.07,box,-rand()*1.25,a)
  }
- }else part(null,i%3?0xba7748:0xf2bd79,x,.025,z,.48*s,rand()*.36,.32*s,stone,0,i)
+ }else part(null,i%3?0xba7748:0xf2bd79,x,base+.025,z,.48*s,rand()*.36,.32*s,stone,0,i)
 }
 for(const z of [-6,7,-24,25]){
  for(const x of [-5,5]){
@@ -158,17 +180,17 @@ for(const z of [-6,7,-24,25]){
  if(j%2)part(null,[roof,teal,gold,cream,0xbb3854][j%5],x,y-.31,z+.57,.71,.67,.06,cone,Math.PI)
  }
 }
-for(let i=0;i<130;i++){
- const x=rand()*96-48,z=rand()*96-48
+for(let i=0;i<440;i++){
+ const x=rand()*202-101,z=rand()*202-101
  if(Math.min(Math.abs(x),Math.abs(z))<4.4||houses.some(([u,v])=>Math.abs(x-u)<5&&Math.abs(z-v)<5.6))continue
  for(let j=0;j<11;j++){
  const a=j*2.4,r=j%2?.28:.15
- part(null,[0x417560,0x689455,0x789649][j%3],x+r*Math.cos(a),.31,z-r*Math.sin(a),.24,.95,.28,cone,-r*4,a)
+ part(null,[0x417560,0x689455,0x789649][j%3],x+r*Math.cos(a),elevation(x,z)+.31,z-r*Math.sin(a),.24,.95,.28,cone,-r*4,a)
  }
 }
 for(let i=0;i<220;i++){
  const x=rand()*90-45,z=rand()*7-3.5
- part(null,i%2?0xd59b63:0xffcb8b,i%3?x:z,.019,i%3?z:x,.09+rand()*.31,.018,.1,stone,0,i)
+ part(null,i%2?0xd59b63:0xffcb8b,i%3?x:z,.025,i%3?z:x,.09+rand()*.31,.018,.1,stone,0,i)
 }
 for(const [geo,list] of batches){
  const m=new T.InstancedMesh(geo,new T.MeshStandardMaterial({flatShading:true}),list.length)
@@ -419,10 +441,10 @@ const radar=document.querySelector('#radar'),mapCtx=radar.getContext('2d')
 const hurt=document.querySelector('#hurt'),injury=document.querySelector('#injury')
 let flash=0
 // Bake the static town once. Live markers use the same camera projection.
-const atlas=document.createElement('canvas'),lensMap=new T.OrthographicCamera(-84,84,84,-84,.1,350)
-atlas.width=atlas.height=1536
+const atlas=document.createElement('canvas'),lensMap=new T.OrthographicCamera(-144,144,144,-144,.1,550)
+atlas.width=atlas.height=2048
 function bakeTown(){
- lensMap.position.set(55,120,100);lensMap.lookAt(0,0,0)
+ lensMap.position.set(99,216,180);lensMap.lookAt(0,0,0)
  const fog=scene.fog,hidden=[...pickups,...meds,...boxes].filter(g=>g.visible)
  try{
   hidden.forEach(g=>g.visible=false);scene.fog=null
@@ -434,22 +456,29 @@ function bakeTown(){
  }
 }
 function mapPoint(x,z){
- const v=new T.Vector3(x,0,z).project(lensMap)
+ const v=new T.Vector3(x,elevation(x,z),z).project(lensMap)
  return [(1+v.x)*atlas.width/2,(1-v.y)*atlas.height/2]
 }
 function bearing(angle){
  const [x,y]=mapPoint(-Math.sin(angle),-Math.cos(angle))
  return Math.atan2(x-atlas.width/2,atlas.height/2-y)
 }
+let mapBorder
 function drawMap(p){
- const ctx=mapCtx,[cx,cy]=mapPoint(p.x,p.z),zoom=.78
+ if(!mapBorder){
+  mapBorder=new Path2D()
+  for(let side=0;side<4;side++)for(let n=-edge;n<edge;n+=2){
+   const x=[n,edge,-n,-edge][side],z=[-edge,n,edge,-n][side]
+   mapBorder.lineTo(...mapPoint(x,z))
+  }
+  mapBorder.closePath()
+ }
+ const ctx=mapCtx,[cx,cy]=mapPoint(p.x,p.z),zoom=1
  ctx.setTransform(1,0,0,1,180,180)
  ctx.fillStyle='#192928';ctx.fillRect(-180,-180,360,360)
  ctx.save()
  ctx.scale(zoom,zoom);ctx.translate(-cx,-cy)
- ctx.beginPath()
- for(const [x,z] of [[-48,-48],[48,-48],[48,48],[-48,48]])ctx.lineTo(...mapPoint(x,z))
- ctx.closePath();ctx.clip()
+ ctx.clip(mapBorder)
  ctx.drawImage(atlas,0,0)
  for(const [x,z] of houses){
   const [u,v]=mapPoint(x,z+3.4)
@@ -517,7 +546,7 @@ function react(g,dead,blade,volume){
  }
 }
 function terrain(x,y,z){
- let floor=indoors({x,y,z})?.084:.034
+ let floor=indoors({x,y,z})?.084:elevation(x,z)+.034
  for(const [u,v,w,d,h] of solids)if(h<=y+.04&&Math.abs(x-u)<w/2&&Math.abs(z-v)<d/2)floor=Math.max(floor,h+.012)
  return floor
 }
@@ -642,6 +671,8 @@ function makeIcons(){
 }
 makeIcons()
 bakeTown()
+const sky=createSky(scene,ambient,sun,part,stone,houses)
+let clockOrigin=Date.now()-performance.now()
 const slotButtons=Array.from({length:8},(_,i)=>{
  const b=document.createElement('button');slots.append(b)
  b.innerHTML='<b>'+i+'　'+(names[i]||treatment[i-5])+'</b>'+(i?'<img alt="" src="'+previewImages[i]+'">':'<div style="font-size:38px;text-align:center;padding:12px">✊</div>')+'<span></span>'
@@ -818,7 +849,7 @@ button.onclick=()=>{
  socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
  socket.onmessage=e=>{
  const packet=JSON.parse(e.data)
- if(packet.id){id=packet.id;return}
+ if(packet.id){id=packet.id;clockOrigin=(packet.serverTime??Date.now())-performance.now();return}
  const data=packet.players,me=data.find(p=>p.id===id)
  if(!me)return
  syncGround(packet.drops,me)
@@ -854,7 +885,7 @@ button.onclick=()=>{
  if(i<12){
  g.pool.visible=!!o[3]
  if(o[3]){
- g.pool.position.set(o[0],indoors({x:o[0],z:o[1],y:0})?.083:.034,o[1])
+ g.pool.position.set(o[0],indoors({x:o[0],z:o[1],y:0})?.083:elevation(o[0],o[1])+.034,o[1])
  g.pool.flow((300-o[3])*.04)
  }
  }
@@ -954,6 +985,7 @@ renderer.setAnimationLoop(t=>{
  g.visible=!dead||dead>50
  }
  else{g.rotation.z-=dx*blend*2;g.rotation.x+=dz*blend*2;g.position.y=.45+.075*Math.sin(t*.009+i)}
+ g.position.y+=elevation(g.position.x,g.position.z)
  })
  for(const g of actors.values()){
  const p=g.target,dx=p.x-g.position.x,dz=p.z-g.position.z
@@ -996,7 +1028,10 @@ renderer.setAnimationLoop(t=>{
  if(bounds.some(b=>b.distanceToPoint(shoulder)<.22))ray.origin.y+=.14
  else ray.origin.copy(shoulder)
  }
- if(ray.direction.y<0)distance=Math.min(distance,(ray.origin.y-.25)/-ray.direction.y)
+ for(let d=.12;d<=distance;d+=.12){
+ const q=ray.at(d,new T.Vector3())
+ if(q.y<elevation(q.x,q.z)+.25){distance=d-.12;break}
+ }
  for(const b of bounds){
  const hit=ray.intersectBox(b,new T.Vector3())
  if(hit)distance=Math.min(distance,Math.max(0,hit.distanceTo(ray.origin)-.18))
@@ -1024,5 +1059,6 @@ renderer.setAnimationLoop(t=>{
  }else{
  camera.position.set(6+Math.sin(t*.00015)*4,5,14);camera.lookAt(-3,1,-9)
  }
+ sky(camera,(clockOrigin+t)/1000)
  renderer.render(scene,camera)
 })

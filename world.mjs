@@ -39,7 +39,32 @@ for(const x of [-5,5])for(const z of [-6,7,-24,25])solids.push([x,z,.2,.2,5.7])
 let seed=712
 function random(){seed=seed*16807%2147483647;return seed/2147483647}
 export const cacti=Array.from({length:110},()=>[random()*112-56,random()*112-56,.55+random()])
+export const edge=96
+const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
+function hill(x,z){
+ const a=Math.abs(x),b=Math.abs(z)
+ return smooth((Math.max(a,b)-48)/26)*smooth((Math.min(a,b)-5)/17)*
+ (5+2.6*Math.sin(x*.105+z*.06)+1.8*Math.cos(z*.16-x*.04)+.55*Math.sin(x*.32)*Math.cos(z*.28))
+}
+// Match the diagonal of each two-metre terrain cell.
+export function elevation(x,z){
+ const u=Math.floor(x/2)*2,v=Math.floor(z/2)*2,a=(x-u)/2,b=(z-v)/2
+ if(a+b<=1)return hill(u,v)*(1-a-b)+hill(u+2,v)*a+hill(u,v+2)*b
+ return hill(u+2,v+2)*(a+b-1)+hill(u+2,v)*(1-b)+hill(u,v+2)*(1-a)
+}
+for(let i=0;i<320;i++){
+ const x=random()*202-101,z=random()*202-101
+ if(Math.max(Math.abs(x),Math.abs(z))>55)cacti.push([x,z,.5+random()*1.25])
+}
+export const rocks=[]
+for(let i=0;i<180;i++){
+ const x=random()*192-96,z=random()*192-96
+ if(Math.max(Math.abs(x),Math.abs(z))<50||Math.min(Math.abs(x),Math.abs(z))<6)continue
+ const w=1.1+random()*3,d=w*(.65+random()*.45),h=w*(.36+random()*.38),y=elevation(x,z)
+ rocks.push([x,z,w,d,h,y])
+ solids.push([x,z,w*.76,d*.76,y+h*.91,Math.max(0,y-1.6)])
+}
 for(const [x,z,s] of cacti){
  if(Math.min(Math.abs(x),Math.abs(z))<4.2||houses.some(([u,v])=>Math.abs(x-u)<5&&Math.abs(z-v)<5.6))continue
- solids.push([x,z,.52*s,.52*s,3.2*s])
+ solids.push([x,z,.52*s,.52*s,elevation(x,z)+3.2*s,Math.max(0,elevation(x,z)-.4)])
 }

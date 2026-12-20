@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {createWorld,spawn} from './simulation.mjs'
-import {houses,gear,indoors} from './world.mjs'
+import {edge,elevation,rocks,houses,gear,indoors} from './world.mjs'
 const p=spawn(1),q=spawn(2),world=createWorld(new Map([[1,p],[2,q]]))
 for(const [i,[x,z]] of houses.entries()){
  Object.assign(p,{x,z:z+5,w:0})
@@ -182,3 +182,29 @@ for(const [kit,expected] of [
  assert.equal(game.snapshot().drops.length,0)
 }
 console.log('OK: no empty backpacks, unloaded and holstered weapons, supplies and post-respawn search')
+{
+ const hiker=spawn(1),sim=createWorld(new Map([[1,hiker]]))
+ for(const [x,z] of houses)assert.equal(elevation(x,z),0)
+ assert.ok(rocks.length>50)
+ for(const sign of [-1,1])for(const axis of ['x','z']){
+  Object.assign(hiker,spawn(1),{x:0,z:0})
+  for(let i=0;i<510;i++)sim.tick(hiker,{[axis]:sign})
+  assert.ok(Math.abs(hiker[axis]-sign*edge)<.22)
+  assert.equal(hiker.y,0)
+ }
+ let walked=false
+ for(let z=20;z<90&&!walked;z+=2){
+  Object.assign(hiker,spawn(1),{x:48,z})
+  for(let i=0;i<140;i++){
+   sim.tick(hiker,{x:1})
+   assert.equal(hiker.y,elevation(hiker.x,hiker.z))
+  }
+  if(hiker.x>77&&hiker.y>2)walked=true
+ }
+ assert.ok(walked)
+ sim.tick(hiker,{j:true})
+ assert.ok(hiker.y>elevation(hiker.x,hiker.z))
+ for(let i=0;i<35;i++)sim.tick(hiker,{})
+ assert.equal(hiker.y,elevation(hiker.x,hiker.z))
+}
+console.log('OK: town elevation, four roads, outer limits, slopes and landing')

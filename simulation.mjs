@@ -1,4 +1,4 @@
-import {houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
+import {edge,elevation,houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
 import {Box3,Vector3,Ray} from 'three'
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function spawn(id){
@@ -10,7 +10,7 @@ function equip(p,w){
 }
 const overlaps=(p,[x,z,w,d],r)=>Math.abs(p.x-x)<w/2+r&&Math.abs(p.z-z)<d/2+r
 function floor(p){
- let top=0
+ let top=elevation(p.x,p.z)
  for(const b of solids)if(b[4]<=p.y+.001&&b[4]>top&&overlaps(p,b,.33))top=b[4]
  return top
 }
@@ -18,7 +18,7 @@ export function move(p,dx,dz,r=.33){
  for(const axis of ['x','z']){
  const old=p[axis]
  p[axis]+=axis==='x'?dx:dz
- if(Math.abs(p[axis])>48||solids.some(b=>(p.y||0)<b[4]&&(p.y||0)+(p.id?(p.c?1.38:2):.9)>(b[5]||0)&&overlaps(p,b,r)))p[axis]=old
+ if(Math.abs(p[axis])>edge||solids.some(b=>(p.y||0)<b[4]&&(p.y||0)+(p.id?(p.c?1.38:2):.9)>(b[5]||0)&&overlaps(p,b,r)))p[axis]=old
  }
 }
 const obstacles=solids.map(([x,z,w,d,h,b=0])=>new Box3(new Vector3(x-w/2,b,z-d/2),new Vector3(x+w/2,h,z+d/2)))
@@ -31,6 +31,10 @@ function trace(p,a,pitch,targets){
  const point=new Vector3(),box=new Box3(),up=new Vector3(0,1,0)
  let range=45,target,zone=0,side=1
  for(const b of obstacles)if(ray.intersectBox(b,point))range=Math.min(range,point.distanceTo(ray.origin))
+ for(let d=.2;d<range;d+=.2){
+ ray.at(d,point)
+ if(point.y<elevation(point.x,point.z)){range=d;break}
+ }
  for(const q of targets){
  if(q===p||q.dead||dist(p,q)>range+1)continue
  const local=ray.clone(),scale=q.c?.68:1
@@ -114,7 +118,9 @@ export function createWorld(players){
  if(p.y>limit&&base<=limit){p.y=limit;p.v=Math.min(p.v,0)}
  }
  const speed=(p.c?.093:.218)*(p.leg?.48:1)/Math.max(1,Math.hypot(x,z))
+ const walking=p.v===0&&p.y===elevation(p.x,p.z)
  move(p,x*speed,z*speed)
+ if(walking)p.y=elevation(p.x,p.z)
  if(p.v<=0&&p.y-floor(p)<.001){p.y=floor(p);p.v=0}
  if(p.time){
  if(!--p.time){
@@ -175,7 +181,7 @@ export function createWorld(players){
  const along=dx*Math.sin(a)+dz*Math.cos(a)
  const lateral=Math.abs(dx*Math.cos(a)-dz*Math.sin(a))
  if(d>range||along<0||lateral>.96||Math.abs(p.y-(q.y||0))>1.25)continue
- const height=q.id?q.y+(q.c?.68:1):.42
+ const height=q.id?q.y+(q.c?.68:1):(q.y||0)+.42
  const line=trace(p,Math.atan2(dx,dz),Math.atan2(eye(p)-height,d),[q])
  if(!line.target)continue
  const aimed=trace(p,a,pitch,[q])
@@ -205,14 +211,14 @@ export function createWorld(players){
  ammo.forEach((v,i)=>{if(v)ammo[i]--})
  medical.forEach((v,i)=>{if(v)medical[i]--})
  objects.forEach((o,i)=>{
- if(o.dead){if(!--o.dead){o.x=i%6*2-5;o.z=-4}return}
+ if(o.dead){if(!--o.dead){o.x=i%6*2-5;o.z=-4;o.y=0}return}
  const bird=i<12
  if(Math.random()<.035)o.a+=Math.random()*3-1.5
  let dx=bird?Math.sin(o.a)*.032:.058+.025*Math.cos(o.a)
  let dz=bird?Math.cos(o.a)*.032:.032*Math.sin(o.a)
  for(const p of players.values()){
  const d=dist(o,p)
- if(p.dead||d>(bird?2.8:1)||p.y>.85)continue
+ if(p.dead||d>(bird?2.8:1)||p.y-(o.y||0)>.85)continue
  if(bird){o.a=Math.atan2(o.x-p.x,o.z-p.z);dx=Math.sin(o.a)*.12;dz=Math.cos(o.a)*.12}
  else{o.vx=(o.x-p.x)*.42;o.vz=(o.z-p.z)*.42}
  }
@@ -220,7 +226,8 @@ export function createWorld(players){
  move(o,dx+o.vx,dz+o.vz,bird?.23:.43)
  o.vx*=.93;o.vz*=.93
  if(o.x===x||o.z===z){o.a+=1.7;if(!bird){if(o.x===x)o.vx=-.27;if(o.z===z)o.vz=-Math.sign(dz||1)*.22}}
- if(!bird&&o.x>47){o.x=-46;o.z=0}
+ if(!bird&&o.x>edge-1){o.x=2-edge;o.z=0}
+ o.y=elevation(o.x,o.z)
  })
  }
  function snapshot(){
