@@ -2,7 +2,7 @@ import http from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {WebSocketServer} from 'ws'
 import {createWorld,spawn} from './simulation.mjs'
-const files={'/':'index.html','/game.mjs':'game.mjs','/world.mjs':'world.mjs'}
+const files={'/':'index.html','/game.mjs':'game.mjs','/world.mjs':'world.mjs','/models.mjs':'models.mjs'}
 for(const f of ['three.module.js','three.core.js']) files['/'+f]='node_modules/three/build/'+f
 const server=http.createServer(async(req,res)=>{
  const file=Object.hasOwn(files,req.url)&&files[req.url]
@@ -26,15 +26,16 @@ sockets.on('connection',(s,req)=>{
  let input={},last=0
  s.on('message',data=>{
  try{
- const {x,z,a=p.a,pitch=0,c,j,e,f,r}=JSON.parse(data)
+ const {x,z,a=p.a,pitch=0,c,j,e,f,r,cmd}=JSON.parse(data)
  if(![x,z,a,pitch].every(Number.isFinite)||Math.abs(pitch)>1.5)return
- input={x,z,a,pitch,c,j:j||input.j,e:e||input.e,f:f||input.f,r:r||input.r};last=Date.now()
+ input={x,z,a,pitch,c,j:j||input.j,e:e||input.e,f:f||input.f,r:r||input.r,cmd:Number.isInteger(cmd)?cmd:input.cmd};last=Date.now()
  }catch{}
  })
  s.on('close',()=>players.delete(id))
  s.step=()=>{
  world.tick(p,Date.now()-last>1000?{}:input)
  input.j=input.e=input.f=input.r=false
+ delete input.cmd
  }
  s.alive=true;s.on('pong',()=>s.alive=true)
 })

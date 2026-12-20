@@ -1,8 +1,10 @@
 export const houses=[[-11,-10],[12,-12],[16,10],[-24,9],[-30,-14],[31,-8],[9,-32],[-15,28],[30,25]]
-export const gear=[1,2,2,3,1,3,4,3,1]
-export const guns={3:{capacity:12,ticks:35},4:{capacity:8,ticks:50}}
+export const gear=[1,2,4,3,1,3,4,5,1]
+export const guns={3:{capacity:6,ticks:35},4:{capacity:8,ticks:50},5:{capacity:20,ticks:55}}
+export const treatment=['','Аптечка','Бинт']
+export const supplies=[2,1,2,1,2,1,2,1,2]
 export const ammoAmount=12,maxReserve=72
-export function pickup(p,loot,ammo){
+export function pickup(p,loot,ammo,medical=[]){
  if(p.y>1.3)return
  let best=2,result
  houses.forEach(([x,z],i)=>{
@@ -10,10 +12,12 @@ export function pickup(p,loot,ammo){
  if(!loot[i]&&d<best){best=d;result={i,box:false}}
  const b=Math.hypot(p.x-x-1.08,p.z-z+1.6)
  if(!ammo[i]&&p.reserve<maxReserve&&b<best){best=b;result={i,box:true}}
+ const m=Math.hypot(p.x-x+1.08,p.z-z+1.6)
+ if(!medical[i]&&m<best){best=m;result={i,med:supplies[i]}}
  })
  return result
 }
-export const names=['Кулаки','Нож','Мачете','Пистолет','Карабин']
+export const names=['Кулаки','Нож «Звезда»','Мачете','Револьвер','АКСУ','Золотой АК']
 export const indoors=p=>p.y<2.8&&houses.some(([x,z])=>Math.abs(p.x-x)<4&&Math.abs(p.z-z)<3.35)
 export const eye=p=>p.y+(p.c?1.13:1.72)
 export const solids=[]

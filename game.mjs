@@ -1,5 +1,6 @@
 import * as T from './three.module.js'
-import {houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve} from './world.mjs'
+import {houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment} from './world.mjs'
+import {weapon} from './models.mjs'
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.1,220)
 scene.background=new T.Color(0x97d6de)
 scene.fog=new T.FogExp2(0xffddb4,.013)
@@ -310,19 +311,24 @@ function startMusic(){
 }
 const menu=document.querySelector('section'),button=document.querySelector('section button'),hud=document.querySelector('aside')
 const aim=document.querySelector('#aim'),hint=document.querySelector('output'),canvas=renderer.domElement
-function weapon(w){
- const g=new T.Group()
- if(!w)return g
- const gun=w>=3,len=[0,.42,.8,.42,1.05][w]
- part(g,wood,0,-.09,0,.118,.28,.13,box,.1)
- part(g,gun?0x343b40:0xced4cc,0,.058,len/2,.095,.135,len)
- part(g,gold,0,.05,.07,.124,.2,.04)
- if(w===4){
- part(g,wood,0,.042,-.25,.126,.19,.46)
- part(g,ink,0,-.06,.28,.095,.27,.15)
+function showHint(p,prompt){
+ let label='ПОДОБРАТЬ',title=prompt,key='E',progress=0
+ if(p.dead){label='ВОЗРОЖДЕНИЕ';title=Math.ceil(p.dead/25)+' с';key='♥';progress=1-p.dead/75}
+ else if(p.use){label='ПЕРВАЯ ПОМОЩЬ';title=p.use===1?'Лечение':'Перевязка';key='+';progress=1-p.time/(p.use===1?40:23)}
+ else if(free){label='ОБЗОР';title='Вернуться в игру';key='ЛКМ'}
+ else if(!prompt&&p.w>=3&&!p.mag&&!p.reload&&p.reserve){label='МАГАЗИН ПУСТ';title='Перезарядить';key='R'}
+ hint.hidden=!title||!bag.hidden||orbit
+ if(hint.hidden)return
+ if(hint.querySelector('b').textContent!==title){
+ hint.querySelector('kbd').textContent=key
+ hint.querySelector('small').textContent=label
+ hint.querySelector('b').textContent=title
  }
- return g
+ hint.querySelector('i').style.transform='scaleX('+progress+')'
 }
+const meds=houses.map(([x,z],i)=>{
+ const g=weapon(5+supplies[i]);scene.add(g);g.position.set(x-1.08,1.13,z-1.6);return g
+})
 const pickups=houses.map(([x,z],i)=>{
  const g=weapon(gear[i]);scene.add(g);g.position.set(x,1.32,z-1.6);return g
 })
@@ -458,7 +464,7 @@ function enableEffects(){
 }
 function sound(kind,volume=1){
  if(!effects||effects.state!=='running')return
- const t=effects.currentTime,rifle=kind===4,click=kind<3
+ const t=effects.currentTime,rifle=kind>=4,click=kind<3
  const duration=click?.065:rifle?.46:.28
  const source=effects.createBufferSource(),filter=effects.createBiquadFilter(),gain=effects.createGain()
  source.buffer=noise
@@ -479,42 +485,112 @@ function sound(kind,volume=1){
 const firstWeapon=new T.Group();camera.add(firstWeapon);scene.add(camera)
 firstWeapon.position.set(.31,-.28,-.61);firstWeapon.rotation.y=Math.PI
 let socket,id,yaw=0,pitch=.18,keys=new Set(),free=false,locked=false,dirty=false,hitUntil=0
+const bag=document.querySelector('#bag'),slots=document.querySelector('#slots'),modes=document.querySelector('#modes')
+const views=['Смешанный','От первого лица','От третьего лица']
+let view=Number(localStorage.getItem('cameraMode'))||0,orbit=false,orbitYaw=0,orbitPitch=0,camDistance=4.7
+const previewImages=[]
+function makeIcons(){
+ const studio=new T.Scene(),lens=new T.OrthographicCamera(-1,1,.46,-.46,.01,20)
+ studio.add(new T.HemisphereLight(0xfffaff,0xffd5ac,2))
+ const lamp=new T.DirectionalLight(0xfff6d2,2.4);lamp.position.set(3,5,4);studio.add(lamp)
+ renderer.setPixelRatio(1);renderer.setSize(400,184,false);renderer.setClearColor(0,0)
+ for(let i=1;i<=8;i++){
+ const model=i===8?boxes[0].clone():weapon(i);model.position.set(0,0,0);studio.add(model);model.rotation.set(-.1,i===8?.35:-1.35,.1)
+ const bounds=new T.Box3().setFromObject(model),size=bounds.getSize(new T.Vector3())
+ model.position.sub(bounds.getCenter(new T.Vector3()))
+ lens.position.z=5;lens.zoom=Math.min(1.86/size.x,.84/size.y,3);lens.updateProjectionMatrix()
+ renderer.render(studio,lens)
+ previewImages[i]=canvas.toDataURL();studio.remove(model)
+ }
+ renderer.setClearColor(0,1);onresize()
+}
+makeIcons()
+const slotButtons=Array.from({length:8},(_,i)=>{
+ const b=document.createElement('button');slots.append(b)
+ b.innerHTML='<b>'+i+'　'+(names[i]||treatment[i-5])+'</b>'+(i?'<img alt="" src="'+previewImages[i]+'">':'<div style="font-size:38px;text-align:center;padding:12px">✊</div>')+'<span></span>'
+ b.onclick=()=>choose(i)
+ return b
+})
+const ammoTile=document.createElement('button')
+ammoTile.disabled=true;ammoTile.style.opacity='1'
+ammoTile.innerHTML='<b>Запас патронов</b><img alt="" src="'+previewImages[8]+'"><span></span>'
+slots.append(ammoTile)
+function choose(i){
+ if(slotButtons[i]?.disabled)return
+ send(i)
+ if(!bag.hidden)toggleBag(false)
+}
+function refreshBag(p){
+ document.querySelector('#stats').textContent='♥ '+p.hp+' / 100'
+ ammoTile.lastElementChild.textContent=p.reserve+' / '+maxReserve+' · Общий запас'
+ slotButtons.forEach((b,i)=>{
+ const med=i>5,have=med?p.med[i-5]:p.bag[i]!=null
+ b.disabled=!!p.dead||!!p.time||!have||(i===6&&p.hp===100)||(i===7&&!p.wounds&&!p.arm&&!p.leg)
+ b.setAttribute('aria-pressed',String(i===p.w))
+ const count=guns[i]&&have?' · '+p.bag[i]+' / '+guns[i].capacity:''
+ b.lastElementChild.textContent=med?'× '+p.med[i-5]+' · '+(i===6?'+45 здоровья':'Снять ранения'):(!have?'Не найдено':i===p.w?'В руках':'Взять в руки')+count
+ })
+}
+function setView(i){
+ view=i;localStorage.setItem('cameraMode',String(i))
+ Array.from(modes.children).forEach((b,k)=>b.setAttribute('aria-pressed',String(k===i)))
+ document.querySelector('#viewLabel').textContent=views[i]
+}
+views.forEach((name,i)=>{
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>setView(i);modes.append(b)
+})
+setView(view)
+function toggleBag(open){
+ bag.hidden=!open;ads=orbit=false;keys.clear();send()
+ if(open){free=true;document.exitPointerLock?.()}
+ else capture()
+}
+document.querySelector('#closeBag').onclick=()=>toggleBag(false)
 function send(action){
  if(socket?.readyState!==1||!id)return
  const down=(a,b)=>Number(keys.has(a)||keys.has(b))
  const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),z=down('KeyS','ArrowDown')-down('KeyW','ArrowUp')
  const c=Math.cos(yaw),s=Math.sin(yaw)
- socket.send(JSON.stringify({x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch:pitch-kick,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',r:action==='KeyR',f:action==='attack'}))
+ socket.send(JSON.stringify({cmd:Number.isInteger(action)?action:undefined,x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch:pitch-kick,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',r:action==='KeyR',f:action==='attack'}))
  dirty=false
 }
 setInterval(()=>send(),200)
 onkeydown=e=>{
+ if(id&&e.code==='Tab')e.preventDefault()
  if(!id||e.repeat)return
+ if(e.code==='Tab'||(!bag.hidden&&e.code==='Escape')){toggleBag(bag.hidden);return}
+ if(e.code==='KeyV'){setView((view+1)%3);return}
+ if(/^Digit[0-7]$/.test(e.code)){choose(Number(e.code.slice(-1)));return}
+ if(!bag.hidden)return
  if(e.code==='KeyM'){music.click();return}
  if(e.code==='Escape'){free=true;return}
  if(e.code==='Space')e.preventDefault()
  keys.add(e.code);send(e.code)
 }
 onkeyup=e=>{keys.delete(e.code);send()}
-onblur=()=>{ads=false;keys.clear();send()}
+onblur=()=>{ads=orbit=false;keys.clear();send()}
 function capture(){
  free=false
  try{canvas.requestPointerLock?.()?.catch(()=>{})}catch{}
 }
 document.onpointerlockchange=()=>{
- if(locked&&!document.pointerLockElement){free=true;ads=false}
+ if(locked&&!document.pointerLockElement){free=true;ads=orbit=false}
  locked=document.pointerLockElement===canvas
 }
 document.onmousemove=e=>{
- if(!id||free||(!locked&&e.target!==canvas))return
+ if(!id||free||!bag.hidden||(!locked&&e.target!==canvas))return
+ if(orbit){orbitYaw-=e.movementX*.006;orbitPitch=T.MathUtils.clamp(orbitPitch+e.movementY*.006,-.19,1.3);return}
  const sensitivity=.0035*(1-.53*zoom)
  yaw-=e.movementX*sensitivity;pitch=T.MathUtils.clamp(pitch+e.movementY*sensitivity,-1.15,1.33)
  dirty=true
 }
 canvas.oncontextmenu=e=>e.preventDefault()
-document.addEventListener('mouseup',e=>{if(e.button===2)ads=false})
+document.addEventListener('mouseup',e=>{if(e.button===2)ads=false;if(e.button===1)orbit=false})
+canvas.onauxclick=e=>e.preventDefault()
 canvas.onmousedown=e=>{
- if(!id||![0,2].includes(e.button))return
+ if(!id||!bag.hidden)return
+ if(e.button===1){e.preventDefault();orbit=true;ads=false;orbitYaw=yaw;orbitPitch=.18;if(!locked)capture();return}
+ if(orbit||![0,2].includes(e.button))return
  if(free){capture();return}
  if(!locked)capture()
  const p=actors.get(id)?.target
@@ -533,7 +609,8 @@ button.onclick=()=>{
  if(packet.id){id=packet.id;return}
  const data=packet.players,me=data.find(p=>p.id===id)
  if(!me)return
- menu.hidden=true;hud.hidden=false;aim.hidden=false
+ menu.hidden=true;hud.hidden=false;aim.hidden=orbit||!bag.hidden
+ refreshBag(me)
  radar.hidden=false
  injury.textContent=me.dead?'':[me.leg?'Нога · скорость снижена '+Math.ceil(me.leg/25)+' с':'',me.arm?'Рука · атаки медленнее '+Math.ceil(me.arm/25)+' с':''].filter(Boolean).join('   /   ')
  hud.querySelector('span').textContent=data.length+' / 10　·　♥ '+me.hp+'　·　'+names[me.w]
@@ -548,13 +625,14 @@ button.onclick=()=>{
  if(previous&&!!previous.reload!==!!me.reload)sound(1)
  }
  if(!spec||me.dead){ads=false;kick=0}
- const item=pickup(me,packet.loot,packet.ammo)
- const prompt=item?'E  ·  '+(item.box?'Патроны +'+Math.min(ammoAmount,maxReserve-me.reserve):names[gear[item.i]]):''
+ const item=pickup(me,packet.loot,packet.ammo,packet.medical)
+ const prompt=item?(item.med?treatment[item.med]:item.box?'Патроны +'+Math.min(ammoAmount,maxReserve-me.reserve):names[gear[item.i]]):''
  pickups.forEach((g,i)=>{
  g.visible=!packet.loot[i]
  boxes[i].visible=!packet.ammo[i]
+ meds[i].visible=!packet.medical[i]
  })
- hint.textContent=me.dead?'Возрождение через '+Math.ceil(me.dead/25):free?'Кликните для возврата в игру':prompt
+ showHint(me,prompt)
  packet.objects.forEach((o,i)=>{
  const g=fauna[i];g.visible=!!o
  if(!o){g.dest=null;return}
@@ -570,12 +648,13 @@ button.onclick=()=>{
  })
  for(const p of data){
  const g=actors.get(p.id)||actor(p)
- if(g.w!==p.w){
- g.w=p.w
+ const held=p.use?p.use+5:p.w
+ if(g.w!==held){
+ g.w=held
  if(g.item)g.remove(g.item)
- g.item=weapon(p.w);g.item.position.set(-.42,1.22,.65);g.add(g.item)
+ g.item=weapon(held);g.item.position.set(-.42,1.22,.65);g.add(g.item)
  if(p.id===id){
- firstWeapon.clear();firstWeapon.add(weapon(p.w))
+ firstWeapon.clear();firstWeapon.add(weapon(held))
  part(firstWeapon,0xb96e47,0,-.12,-.025,.16,.17,.22)
  part(firstWeapon,wood,0,-.16,-.16,.17,.18,.065)
  }
@@ -606,10 +685,11 @@ button.onclick=()=>{
  }
  }
  socket.onclose=()=>{
+ bag.hidden=true;orbit=false
  radar.hidden=true;injury.textContent=''
  counter.hidden=true;ads=false;kick=zoom=0;camera.fov=58;camera.updateProjectionMatrix()
  document.exitPointerLock?.()
- id=null;keys.clear();menu.hidden=false;hud.hidden=aim.hidden=true;hint.textContent=''
+ id=null;keys.clear();menu.hidden=false;hud.hidden=aim.hidden=hint.hidden=true
  for(const g of actors.values())scene.remove(g)
  actors.clear();firstWeapon.visible=false;button.disabled=false
  button.textContent=e.code===4001?'Карта заполнена · Повторить':'Подключиться снова'
@@ -647,27 +727,36 @@ renderer.setAnimationLoop(t=>{
  g.rotation.z=p.leg?.065*Math.sin(t*.016):0
  g.position.x+=dx*blend;g.position.z+=dz*blend;g.rotation.y=p.id===id?yaw+Math.PI:p.a
  g.position.y+=(p.y-g.position.y)*blend
- g.scale.y=p.c?.68:1
  const swing=Math.min(.65,Math.hypot(dx,dz)*2)*Math.sin(t*.015)
  g.limbs.forEach((l,i)=>l.rotation.x=(i===0||i===3?1:-1)*swing)
- if(p.w||g.attack>t)g.limbs[1].rotation.x=-1.42
- g.item.rotation.x=g.attack>t?-.48:0
+ const reach=Math.sin((p.gesture||0)*Math.PI/10)
+ const aid=p.use?Math.sin(Math.PI*p.time/(p.use===1?40:23)):0
+ const reload=p.reload?Math.sin(Math.PI*p.reload/guns[p.w].ticks):0
+ const attack=Math.max(0,((g.attack||0)-t)/220)
+ if(p.w||attack||aid||reach)g.limbs[1].rotation.x=-1.42+.76*reach+.45*reload-.55*attack
+ if(aid||reload||p.w>=4)g.limbs[3].rotation.x=-1.21-.25*aid
+ g.item.position.set(-.42+.34*aid,1.22-.36*reach-.17*reload+.08*aid,.65-.23*aid)
+ g.item.rotation.set(-attack*.48+.45*reach,.45*aid,reload*.72+aid*Math.sin(t*.02)*.44)
+ g.scale.y+=((p.c?.68:1)-g.scale.y)*blend
  }
  const me=actors.get(id)
  if(me){
  const p=me.target
  drawMap(p)
- const aiming=ads&&!free&&!p.dead&&!p.reload&&p.w>=3
+ const aiming=ads&&!free&&!orbit&&!p.use&&!p.dead&&!p.reload&&p.w>=3
  zoom+=((aiming?1:0)-zoom)*blend
- const fov=58-zoom*(p.w===4?30:21)
+ const fov=58-zoom*(p.w>=4?30:21)
  if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
  aim.style.fontSize=(24-zoom*7)+'px'
  ray.origin.copy(me.position);ray.origin.y+=eye(p)-p.y
- ray.direction.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch))
- let distance=indoors(p)||p.w>=3?0:4.7
- if(distance){
- const shoulder=ray.origin.clone().add(new T.Vector3(.82*Math.cos(yaw),.15,-.82*Math.sin(yaw)))
- if(bounds.some(b=>b.distanceToPoint(shoulder)<.22))distance=0
+ const heading=orbit?orbitYaw:yaw,tilt=orbit?orbitPitch:pitch-kick
+ ray.direction.set(Math.sin(heading)*Math.cos(tilt),Math.sin(tilt),Math.cos(heading)*Math.cos(tilt))
+ const third=orbit||view===2||(view===0&&!indoors(p)&&p.w<3)
+ let distance=third?(orbit?3.5:4.7-zoom*2.35):0
+ if(orbit)ray.origin.y=me.position.y+(p.c?.76:1.1)
+ if(distance&&!orbit){
+ const shoulder=ray.origin.clone().add(new T.Vector3(.69*Math.cos(yaw),.15,-.69*Math.sin(yaw)))
+ if(bounds.some(b=>b.distanceToPoint(shoulder)<.22))ray.origin.y+=.14
  else ray.origin.copy(shoulder)
  }
  if(ray.direction.y<0)distance=Math.min(distance,(ray.origin.y-.25)/-ray.direction.y)
@@ -675,16 +764,26 @@ renderer.setAnimationLoop(t=>{
  const hit=ray.intersectBox(b,new T.Vector3())
  if(hit)distance=Math.min(distance,Math.max(0,hit.distanceTo(ray.origin)-.18))
  }
- if(distance<1.4){distance=0;ray.origin.copy(me.position);ray.origin.y+=eye(p)-p.y}
- me.visible=!!distance&&!p.dead
- firstWeapon.visible=!distance&&!p.dead
+ camDistance=distance<camDistance?distance:camDistance+(distance-camDistance)*blend
+ distance=camDistance
+ me.visible=distance>.48&&!p.dead
+ firstWeapon.visible=!third&&!p.dead
  const strike=Math.max(0,((me.attack||0)-t)/220)
  const loading=p.reload?Math.sin(Math.PI*p.reload/guns[p.w].ticks):0
- firstWeapon.rotation.x=strike*(p.w>=3?.16:1.04)-loading*.48
- firstWeapon.rotation.z=loading*.73
- firstWeapon.position.set(.31*(1-zoom),-.28+.105*zoom-.14*loading,-.61-.14*zoom-(p.w<3?.28:0)*strike+kick*.8)
+ const equip=Math.sin(p.gesture*Math.PI/10),aid=p.use?Math.sin(Math.PI*p.time/(p.use===1?40:23)):0
+ const blade=!p.use&&(p.w===1||p.w===2)
+ firstWeapon.rotation.x=strike*(p.w>=3?.16:-1.04)-loading*.48-.47*equip+(blade?.78:0)
+ firstWeapon.rotation.z=loading*.73+aid*Math.sin(t*.021)*.4
+ firstWeapon.rotation.y=Math.PI+(.19*equip+.25*aid)+(blade?.22:0)
+ firstWeapon.position.set(.31*(1-zoom)-.24*aid,-.28+.057*zoom-.14*loading-.29*equip+.16*aid,-.66-.14*zoom-(p.w<3?.28:0)*strike+kick*.8)
  ray.at(distance,camera.position)
- camera.rotation.set(-pitch+kick+flash*.038,yaw,flash*.04*Math.sin(t*.043),'YXZ')
+ camera.rotation.set(-tilt+flash*.038,heading,flash*.04*Math.sin(t*.043),'YXZ')
+ aim.style.left=aim.style.top='50%'
+ if(third&&!orbit&&p.w>=3){
+ camera.updateMatrixWorld()
+ const point=new T.Vector3(p.x,eye(p),p.z).addScaledVector(ray.direction,-18).project(camera)
+ aim.style.left=(50+point.x*50)+'%';aim.style.top=(50-point.y*50)+'%'
+ }
  }else{
  camera.position.set(6+Math.sin(t*.00015)*4,5,14);camera.lookAt(-3,1,-9)
  }

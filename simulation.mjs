@@ -1,8 +1,12 @@
-import {houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve} from './world.mjs'
+import {houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies} from './world.mjs'
 import {Box3,Vector3,Ray} from 'three'
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function spawn(id){
- return {id,x:((id-1)%5-2)*1.6,z:Math.floor((id-1)/5)*2,a:Math.PI,y:0,v:0,c:false,hp:100,w:0,delay:0,dead:0,mag:0,reserve:0,reload:0,leg:0,arm:0,wounds:0}
+ return {id,x:((id-1)%5-2)*1.6,z:Math.floor((id-1)/5)*2,a:Math.PI,y:0,v:0,c:false,hp:100,w:0,delay:0,dead:0,mag:0,reserve:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,null,null,null,null,null],med:[0,0,0],use:0,time:0,gesture:0}
+}
+function equip(p,w){
+ p.bag[p.w]=p.mag
+ p.w=w;p.mag=p.bag[w];p.reload=0;p.gesture=10
 }
 const overlaps=(p,[x,z,w,d],r)=>Math.abs(p.x-x)<w/2+r&&Math.abs(p.z-z)<d/2+r
 function floor(p){
@@ -43,11 +47,12 @@ function trace(p,a,pitch,targets){
  return {range:range*Math.cos(pitch),target,zone}
 }
 export function createWorld(players){
- const loot=houses.map(()=>0),ammo=houses.map(()=>0),events=[]
+ const loot=houses.map(()=>0),ammo=houses.map(()=>0),medical=houses.map(()=>0),events=[]
  const objects=Array.from({length:18},(_,i)=>({x:(i%6-2.5)*1.5,z:i<12?-4-i*1.35:3+(i-12)*3,a:i*2.4,dead:0,vx:0,vz:0}))
  function tick(p,input){
  if(p.dead){if(!--p.dead)Object.assign(p,spawn(p.id));return}
  if(p.delay)p.delay--
+ if(p.gesture)p.gesture--
  if(p.arm)p.arm--
  if(p.leg)p.leg--
  const {x=0,z=0,a=p.a,pitch=0,c,j,e,f,r}=input
@@ -63,29 +68,53 @@ export function createWorld(players){
  const speed=(p.c?.093:.218)*(p.leg?.48:1)/Math.max(1,Math.hypot(x,z))
  move(p,x*speed,z*speed)
  if(p.v<=0&&p.y-floor(p)<.001){p.y=floor(p);p.v=0}
+ if(p.time){
+ if(!--p.time){
+ if(p.use===1)p.hp=Math.min(100,p.hp+45)
+ else p.leg=p.arm=p.wounds=0
+ p.med[p.use]--;p.use=0
+ }
+ return
+ }
+ const cmd=input.cmd
+ if(cmd===6||cmd===7){
+ const type=cmd-5
+ if(p.med[type]&&(type===1?p.hp<100:p.wounds||p.arm||p.leg)){
+ p.reload=0;p.use=type;p.time=type===1?40:23
+ }
+ return
+ }
+ if(Number.isInteger(cmd)&&cmd>=0&&cmd<=5&&p.bag[cmd]!=null&&p.w!==cmd){
+ equip(p,cmd);return
+ }
  if(e){
- const item=pickup(p,loot,ammo)
- if(item?.box){
+ const item=pickup(p,loot,ammo,medical)
+ if(item)p.gesture=10
+ if(item?.med){
+ p.med[supplies[item.i]]++;medical[item.i]=500
+ }else if(item?.box){
  p.reserve=Math.min(maxReserve,p.reserve+ammoAmount)
  ammo[item.i]=500
  }else if(item){
- p.w=gear[item.i];loot[item.i]=500
- p.mag=guns[p.w]?.capacity||0
- p.reload=0
+ const w=gear[item.i];loot[item.i]=500
+ p.bag[p.w]=p.mag
+ p.bag[w]=guns[w]?.capacity||0
+ if(w===p.w){p.mag=p.bag[w];p.reload=0}
+ else equip(p,w)
  }
  }
  const spec=guns[p.w]
  if(p.reload){
  if(!--p.reload){
  const count=Math.min(spec.capacity-p.mag,p.reserve)
- p.mag+=count;p.reserve-=count
+ p.mag+=count;p.reserve-=count;p.bag[p.w]=p.mag
  }
  return
  }
  if(r&&spec&&p.mag<spec.capacity&&p.reserve){p.reload=spec.ticks;return}
  if(!f||p.delay)return
  const gun=p.w>=3
- if(gun){if(!p.mag)return;p.mag--}
+ if(gun){if(!p.mag)return;p.mag--;p.bag[p.w]=p.mag}
  p.delay=(gun?(p.w===4?20:9):12)+(p.arm?7:0)
  const targets=[...players.values(),...objects.slice(0,12)]
  let range=p.w?2.45:1.55,target,zone=2
@@ -101,7 +130,7 @@ export function createWorld(players){
  target=q;range=d
  }
  if(target?.id){
- target.hp=Math.max(0,target.hp-Math.round([15,40,55,34,65][p.w]*({1:1.8,2:1,4:.65,8:.7}[zone])))
+ target.hp=Math.max(0,target.hp-Math.round([15,40,55,34,65,41][p.w]*({1:1.8,2:1,4:.65,8:.7}[zone])))
  target.wounds|=zone
  if(zone===8)target.leg=125
  if(zone===4)target.arm=100
@@ -112,6 +141,7 @@ export function createWorld(players){
  function update(){
  loot.forEach((v,i)=>{if(v)loot[i]--})
  ammo.forEach((v,i)=>{if(v)ammo[i]--})
+ medical.forEach((v,i)=>{if(v)medical[i]--})
  objects.forEach((o,i)=>{
  if(o.dead){if(!--o.dead){o.x=i%6*2-5;o.z=-4}return}
  const bird=i<12
@@ -132,7 +162,7 @@ export function createWorld(players){
  })
  }
  function snapshot(){
- return {players:[...players.values()],loot:loot.map(Boolean),ammo:ammo.map(Boolean),objects:objects.map(o=>[+o.x.toFixed(2),+o.z.toFixed(2),+o.a.toFixed(2),o.dead]),events:events.splice(0)}
+ return {players:[...players.values()],loot:loot.map(Boolean),ammo:ammo.map(Boolean),medical:medical.map(Boolean),objects:objects.map(o=>[+o.x.toFixed(2),+o.z.toFixed(2),+o.a.toFixed(2),o.dead]),events:events.splice(0)}
  }
  return {tick,update,snapshot,objects}
 }

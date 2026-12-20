@@ -40,8 +40,8 @@ assert.ok(tumble.vx>.1)
 for(let n=0;n<300;n++)world.update()
 assert.equal(bird.dead,0)
 console.log('OK: 9 interiors, pickups, jump, crouch, wall, combat, respawns, tumbleweed')
-for(const i of [3,6]){
- const [x,z]=houses[i],capacity=i===3?12:8,ticks=i===3?35:50
+for(const i of [3,6,7]){
+ const [x,z]=houses[i],capacity=i===3?6:i===6?8:20,ticks=i===3?35:i===6?50:55
  const a={...spawn(1),x,z:z-.6},b={...spawn(2),x:x+1,z:z-.6}
  const sim=createWorld(new Map([[1,a],[2,b]]))
  sim.tick(a,{e:true})
@@ -102,3 +102,24 @@ for(const [zone,x,y,hp] of [[1,0,1.65,39],[2,0,1,66],[4,.42,1,78],[8,.17,.3,76]]
  assert.equal(victim.arm+victim.leg,0)
 }
 console.log('OK: head, torso, arms, legs and recovery')
+const hero=spawn(1),sim=createWorld(new Map([[1,hero]]))
+function collect(i,offset=0){
+ hero.x=houses[i][0]+offset;hero.z=houses[i][1]-.65
+ sim.tick(hero,{e:true})
+}
+collect(3);sim.tick(hero,{f:true});collect(7)
+assert.equal(hero.mag,20)
+sim.tick(hero,{cmd:3});assert.equal(hero.mag,5)
+sim.tick(hero,{cmd:2});assert.equal(hero.w,3)
+collect(1,-1.08);collect(0,-1.08)
+assert.deepEqual(hero.med,[0,1,1])
+sim.tick(hero,{cmd:6});assert.equal(hero.time,0)
+Object.assign(hero,{hp:42,leg:125,arm:100,wounds:12})
+sim.tick(hero,{cmd:7})
+for(let n=0;n<23;n++)sim.tick(hero,{f:true})
+assert.equal(hero.leg+hero.arm+hero.wounds,0)
+assert.equal(hero.hp,42);assert.equal(hero.mag,5)
+sim.tick(hero,{cmd:6})
+for(let n=0;n<40;n++)sim.tick(hero,{})
+assert.equal(hero.hp,87);assert.deepEqual(hero.med,[0,0,0])
+console.log('OK: inventory, switching, medical items, treatment and magazine retention')

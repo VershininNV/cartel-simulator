@@ -4,18 +4,46 @@ body{margin:0;background:#202927;color:#fff4d6;font:600 14px Arial;overflow:hidd
 aside,footer,section{position:fixed;z-index:1}aside,footer{background:#152222de;padding:13px 18px;border-radius:8px;left:3%;pointer-events:none}aside{top:4%}footer{bottom:4%}
 section{inset:0;display:grid;align-content:center;justify-items:start;padding:7vw;background:linear-gradient(90deg,#112629df,transparent 85%)}
 small{color:#ffcb6b;letter-spacing:3px}h1{font:1000 clamp(32px,6.6vw,114px)/.93 Arial;letter-spacing:-.055em;margin:20px 0 36px;text-transform:uppercase}button{background:#ffd06d;color:#202621;border:0;border-radius:6px;padding:17px 30px;font:bold 17px Arial;cursor:pointer}[hidden]{display:none}
+#bag{position:fixed;inset:0;z-index:5;background:#0d191b99;backdrop-filter:blur(6px);display:grid;place-items:center;overflow:auto;animation:open .2s ease-out}
+#bag[hidden]{display:none}
+@keyframes open{from{opacity:0;transform:translateY(12px)}}
+#bag article{background:#152425f7;width:min(760px,88vw);padding:24px;border-radius:16px;box-shadow:0 24px 80px #0005}
+#bag header,#bag nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#bag h2{margin:0;font:900 26px Arial}
+#slots{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+#bag button{font-size:14px;padding:10px 13px;border:1px solid #ffffff20;background:#283839;color:#fff4d6;transition:background .16s,transform .16s}
+#bag button:hover:enabled{transform:translateY(-2px);background:#435453}
+#bag button[aria-pressed=true]{border-color:#f6bf62;color:#ffcf77;background:#473e2b}
+#bag button:disabled{opacity:.52;cursor:default}
+#slots button{text-align:left;min-width:0}#slots img{width:100%;height:clamp(44px,10vh,92px);object-fit:contain;display:block;margin:4px 0}
+#slots span{display:block;font:12px Arial;margin-top:5px;color:#e6d5b9}
+#bag nav{justify-content:flex-start;margin-top:14px}
+#bag nav button{font-size:13px}
+@media(max-width:620px){#slots{grid-template-columns:repeat(2,1fr)}#bag article{padding:12px}footer{font-size:11px}}
+footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12px;max-width:70vw;padding:10px 14px;letter-spacing:.1px}
+footer span{white-space:nowrap;display:flex;align-items:center;gap:6px}
+kbd{display:inline-grid;place-items:center;min-width:16px;padding:4px 6px;border-radius:5px;background:#fff2ce18;border:1px solid #fff2ce47;box-shadow:0 2px #0f1919;font:bold 11px Arial;color:#fff4d6}
+output{position:fixed;bottom:19%;left:50%;translate:-50% 0;pointer-events:none;display:flex;align-items:center;gap:12px;background:#132123f5;padding:12px 20px 14px 13px;border-radius:10px;overflow:hidden;box-shadow:0 5px 24px #291b1533;animation:open .16s ease-out}
+output kbd{font:bold 17px Arial;background:#ffd078;color:#342b1c;min-width:25px;padding:8px}
+output small{display:block;font-size:10px;letter-spacing:1.6px;margin-bottom:4px}output b{font-size:17px}
+output i{position:absolute;height:3px;bottom:0;left:0;width:100%;background:#ffcb6b;transform-origin:left;transition:transform 60ms linear}
+output[hidden],footer[hidden]{display:none}
+@media(max-width:850px){footer{gap:7px;max-width:60vw}footer span:nth-child(n+5){display:none}}
 </style>
+<div id="bag" hidden><article><header><h2>Инвентарь</h2><b id="stats"></b><button id="closeBag">Tab　×</button></header>
+<div id="slots"></div><small>КАМЕРА · V</small><nav id="modes"></nav>
+<p style="color:#c6cebd;margin-bottom:0">Удерживай колёсико мыши, чтобы осмотреть персонажа.</p></article></div>
 <aside hidden>САНТА-ЛУСИЯ　·　<span></span></aside>
 <canvas hidden id="radar" width="360" height="360" aria-label="Миникарта. Север сверху, игрок отмечен жёлтой стрелкой" style="position:fixed;left:3%;top:calc(4% + 50px);width:clamp(112px,16vw,180px);border-radius:50%;pointer-events:none;z-index:1"></canvas>
 <div id="hurt" style="position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 39%,#b11d14bb);opacity:0"></div>
 <div id="injury" style="position:fixed;top:14%;width:100%;text-align:center;pointer-events:none;color:#ffd69a;text-shadow:0 1px 5px #321"></div>
-<footer style="max-width:90%;line-height:1.6">WASD · Пробел — прыжок · C — присесть · E — взять<br>ЛКМ — атака · ПКМ — прицел · R — перезарядка · Esc — курсор · M — музыка</footer>
+<footer><span><kbd>Tab</kbd>Инвентарь</span><span><kbd>V</kbd><b id="viewLabel"></b></span><span><kbd>СКМ</kbd>Осмотр</span><span><kbd>E</kbd>Взять</span><span><kbd>R</kbd>Перезарядка</span><span><kbd>M</kbd>Музыка</span></footer>
 <div id="ammo" hidden style="position:fixed;right:3%;bottom:4%;background:#152222ed;border-radius:9px;padding:12px 18px;text-align:right;font-variant-numeric:tabular-nums;pointer-events:none">
 <div style="font-size:12px;color:#ffcb6b;letter-spacing:1px"></div>
 <strong style="font-size:32px"></strong> <span></span>
 <div style="height:3px;background:#ffffff30;margin-top:5px"><div style="height:100%;background:#ffcb6b;transform-origin:left"></div></div></div>
 <div id="aim" hidden style="position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:24px Arial;text-shadow:0 1px 3px black;pointer-events:none">+</div>
-<output style="position:fixed;bottom:22%;left:50%;transform:translateX(-50%);color:#fff4ce;font-size:18px;text-shadow:0 2px 4px #231412;pointer-events:none"></output>
+<output hidden><kbd></kbd><div><small></small><b></b></div><i></i></output>
 <section><small>САНТА-ЛУСИЯ　 /　 01</small><h1>Симулятор<br>картеля</h1><button disabled>Загрузка карты…</button></section>
 <button id="music" style="position:fixed;right:3%;top:4%;z-index:3;font-size:14px;padding:12px;background:#152222de;color:#ffdc91" aria-pressed="true">♫ Музыка вкл.</button>
 <script type="module" src="/game.mjs"></script></html>
