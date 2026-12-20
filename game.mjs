@@ -1,5 +1,6 @@
 import * as T from './three.module.js'
-import {edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
+import {socket,id,start,origin} from './lobby.mjs'
+import {villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
 import {createSky} from './sky.mjs'
 import {weapon} from './models.mjs'
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.1,220)
@@ -150,7 +151,7 @@ for(let i=0;i<78;i++){
 }
 for(let i=0;i<4700;i++){
  const [x,z,s]=cacti[i]||[rand()*206-103,rand()*206-103,.55+rand()]
- if(Math.min(Math.abs(x),Math.abs(z))<4.2||houses.some(([u,v])=>Math.abs(x-u)<5&&Math.abs(z-v)<5.6))continue
+ if(onLot(x,z)||Math.min(Math.abs(x),Math.abs(z))<4.2||houses.some(([u,v])=>Math.abs(x-u)<5&&Math.abs(z-v)<5.6))continue
  const base=elevation(x,z)
  if(i<cacti.length){
  const green=i%2?0x397252:0x53804b
@@ -182,7 +183,7 @@ for(const z of [-6,7,-24,25]){
 }
 for(let i=0;i<440;i++){
  const x=rand()*202-101,z=rand()*202-101
- if(Math.min(Math.abs(x),Math.abs(z))<4.4||houses.some(([u,v])=>Math.abs(x-u)<5&&Math.abs(z-v)<5.6))continue
+ if(onLot(x,z)||Math.min(Math.abs(x),Math.abs(z))<4.4||houses.some(([u,v])=>Math.abs(x-u)<5&&Math.abs(z-v)<5.6))continue
  for(let j=0;j<11;j++){
  const a=j*2.4,r=j%2?.28:.15
  part(null,[0x417560,0x689455,0x789649][j%3],x+r*Math.cos(a),elevation(x,z)+.31,z-r*Math.sin(a),.24,.95,.28,cone,-r*4,a)
@@ -191,6 +192,34 @@ for(let i=0;i<440;i++){
 for(let i=0;i<220;i++){
  const x=rand()*90-45,z=rand()*7-3.5
  part(null,i%2?0xd59b63:0xffcb8b,i%3?x:z,.025,i%3?z:x,.09+rand()*.31,.018,.1,stone,0,i)
+}
+const colors=[0x147c79,0x4f65af,0xad5323,0x983434,0x468149,0xba4872,0x604387,0xb27a19,0x326060,0x2276a2]
+for(const v of villas){
+ const accent=colors[v.site],palette={wall:0xffd49a,wood,roof,accent,water:0x48bab7}
+ for(const [x,z,w,d,h,kind,b] of v.parts){
+  part(null,palette[kind],x,b+h/2,z,w,h,d)
+  if(kind==='wall'&&h>=2)part(null,roof,x,b+.16,z,w+.02,.32,d+.02)
+ }
+ const detail=(u,l,y,w,h,d,color,geo=box)=>{const [x,z]=v.point(u,l);return part(null,color,x,y,z,w,h,d,geo,0,v.angle)}
+ for(let j=0;j<32;j++){
+  detail(-7.75+j*.5,-1,3.12,.5,.08,2.1,j%2?accent:cream)
+  detail(-7.75+j*.5,-5.5,4.42,.09,.08,7.7,0xda7240)
+ }
+ for(const s of [-1,1]){
+  detail(s*5,-1.75,1.7,1.5,1.25,.1,teal)
+  for(let j=-2;j<=2;j++)detail(s*5+j*.29,-1.67,1.7,.045,1.35,.05,ink)
+  detail(s*11.4,10.94,2.7,2.1,.48,.06,ink)
+ }
+ detail(2.2,11,4.6,.09,3,.09,wood)
+ detail(3.35,11,5.48,2.3,1.18,.08,accent)
+ detail(3.35,11,5.48,.61,.62,.1,cream).rotation.z=.785
+ for(const [u,l] of [[-10,-6],[10,-5],[9,4],[6,6]]){
+  detail(u,l,1.9,.38,3.8,.38,wood,tube)
+  for(let j=0;j<8;j++){
+   const a=j*Math.PI/4
+   detail(u+Math.sin(a),l+Math.cos(a),3.7,.82,.38,2.6,j%2?0x4b874a:0x739f4b,stone).rotation.y+=a
+  }
+ }
 }
 for(const [geo,list] of batches){
  const m=new T.InstancedMesh(geo,new T.MeshStandardMaterial({flatShading:true}),list.length)
@@ -480,6 +509,11 @@ function drawMap(p){
  ctx.scale(zoom,zoom);ctx.translate(-cx,-cy)
  ctx.clip(mapBorder)
  ctx.drawImage(atlas,0,0)
+ for(const v of villas){
+  const [u,w]=mapPoint(v.x,v.z)
+  ctx.fillStyle=v.id===id?'#ffd36a':'#ffe6c1';ctx.beginPath();ctx.arc(u,w,14,0,Math.PI*2);ctx.fill()
+  ctx.fillStyle='#192928';ctx.font='bold 18px Arial';ctx.textAlign='center';ctx.fillText(v.id,u,w+6)
+ }
  for(const [x,z] of houses){
   const [u,v]=mapPoint(x,z+3.4)
   ctx.beginPath();ctx.arc(u,v,4,0,Math.PI*2);ctx.fillStyle='#69f4de';ctx.fill()
@@ -649,7 +683,7 @@ function sound(kind,volume=1){
 }
 const firstWeapon=new T.Group();camera.add(firstWeapon);scene.add(camera)
 firstWeapon.position.set(.31,-.28,-.61);firstWeapon.rotation.y=Math.PI
-let socket,id,yaw=0,pitch=.18,keys=new Set(),free=false,locked=false,dirty=false,hitUntil=0
+let yaw=start.a-Math.PI,pitch=.18,keys=new Set(),free=true,locked=false,dirty=false,hitUntil=0
 const bag=document.querySelector('#bag'),slots=document.querySelector('#slots'),modes=document.querySelector('#modes')
 const views=['Смешанный','От первого лица','От третьего лица']
 let view=Number(localStorage.getItem('cameraMode'))||0,orbit=false,orbitYaw=0,orbitPitch=0,camDistance=4.7
@@ -672,7 +706,7 @@ function makeIcons(){
 makeIcons()
 bakeTown()
 const sky=createSky(scene,ambient,sun,part,stone,houses)
-let clockOrigin=Date.now()-performance.now()
+const clockOrigin=origin
 const slotButtons=Array.from({length:8},(_,i)=>{
  const b=document.createElement('button');slots.append(b)
  b.innerHTML='<b>'+i+'　'+(names[i]||treatment[i-5])+'</b>'+(i?'<img alt="" src="'+previewImages[i]+'">':'<div style="font-size:38px;text-align:center;padding:12px">✊</div>')+'<span></span>'
@@ -841,15 +875,10 @@ canvas.onmousedown=e=>{
  firing=p?.w>=4
  send('attack')
 }
-button.disabled=false;button.textContent='Войти на карту  →'
-button.onclick=()=>{
- enableEffects()
- startMusic();capture()
- button.disabled=true;button.textContent='Подключение…'
- socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
- socket.onmessage=e=>{
+canvas.addEventListener('mousedown',()=>{enableEffects();startMusic()},{once:true})
+button.onclick=()=>location.reload()
+socket.onmessage=e=>{
  const packet=JSON.parse(e.data)
- if(packet.id){id=packet.id;clockOrigin=(packet.serverTime??Date.now())-performance.now();return}
  const data=packet.players,me=data.find(p=>p.id===id)
  if(!me)return
  syncGround(packet.drops,me)
@@ -941,18 +970,7 @@ button.onclick=()=>{
  }
  }
  }
- socket.onclose=()=>{
- firing=false;syncGround([],{})
- bag.hidden=true;orbit=false
- radar.hidden=true;injury.textContent=''
- counter.hidden=true;ads=false;kick=zoom=0;camera.fov=58;camera.updateProjectionMatrix()
- document.exitPointerLock?.()
- id=null;keys.clear();menu.hidden=false;hud.hidden=aim.hidden=hint.hidden=true
- for(const g of actors.values())scene.remove(g)
- actors.clear();firstWeapon.visible=false;button.disabled=false
- button.textContent=e.code===4001?'Карта заполнена · Повторить':'Подключиться снова'
- }
-}
+socket.addEventListener('close',()=>{document.exitPointerLock?.();menu.hidden=false;hud.hidden=radar.hidden=bag.hidden=aim.hidden=true})
 let last=0
 const ray=new T.Ray(),bounds=solids.map(([x,z,w,d,h,b=0])=>new T.Box3(new T.Vector3(x-w/2,b,z-d/2),new T.Vector3(x+w/2,h,z+d/2)))
 renderer.setAnimationLoop(t=>{

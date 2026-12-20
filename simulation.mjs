@@ -1,8 +1,10 @@
-import {edge,elevation,houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
+import {villas,edge,elevation,houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
 import {Box3,Vector3,Ray} from 'three'
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function spawn(id){
- return {id,x:((id-1)%5-2)*1.6,z:Math.floor((id-1)/5)*2,a:Math.PI,y:0,v:0,c:false,hp:100,w:0,delay:0,dead:0,mag:0,reserve:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,null,null,null,null,null],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
+ const home=villas.find(v=>v.id===id)
+ const [x,z]=home?home.point(0,-4):[((id-1)%5-2)*1.6,Math.floor((id-1)/5)*2]
+ return {id,x,z,a:home?.angle??Math.PI,y:0,v:0,c:false,hp:100,w:0,delay:0,dead:0,mag:0,reserve:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,null,null,null,null,null],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
 }
 function equip(p,w){
  p.bag[p.w]=p.mag
@@ -21,7 +23,8 @@ export function move(p,dx,dz,r=.33){
  if(Math.abs(p[axis])>edge||solids.some(b=>(p.y||0)<b[4]&&(p.y||0)+(p.id?(p.c?1.38:2):.9)>(b[5]||0)&&overlaps(p,b,r)))p[axis]=old
  }
 }
-const obstacles=solids.map(([x,z,w,d,h,b=0])=>new Box3(new Vector3(x-w/2,b,z-d/2),new Vector3(x+w/2,h,z+d/2)))
+let obstacles=[]
+const buildObstacles=()=>solids.map(([x,z,w,d,h,b=0])=>new Box3(new Vector3(x-w/2,b,z-d/2),new Vector3(x+w/2,h,z+d/2)))
 const zones=[
  [1,0,1.61,0,.49,.5,.5],[2,0,1.03,0,.65,.68,.44],
  ...[-1,1].flatMap(s=>[[4,s*.41,1,0,.21,.69,.32],[8,s*.17,.35,0,.29,.7,.34]])
@@ -51,6 +54,7 @@ function trace(p,a,pitch,targets){
  return {range:range*Math.cos(pitch),target,zone,side}
 }
 export function createWorld(players){
+ obstacles=buildObstacles()
  const drops=new Map()
  let serial=0
  function release(p,slot=0){

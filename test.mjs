@@ -1,25 +1,76 @@
 import assert from 'node:assert/strict'
 import {WebSocket} from 'ws'
 import {once} from 'node:events'
-const open=()=>new WebSocket('ws://127.0.0.1:'+(process.env.PORT||3000))
-const timeout=setTimeout(()=>process.exit(1),6000)
-const clients=[]
-for(let i=1;i<=10;i++){
- const c=open();clients.push(c)
- const hello=JSON.parse((await once(c,'message'))[0])
- assert.equal(hello.id,i)
- assert.ok(Math.abs(hello.serverTime-Date.now())<1000)
+import {configure,villas,indoors} from './world.mjs'
+import {spawn} from './simulation.mjs'
+for(let n=1;n<=10;n++){
+ configure(Array.from({length:n},(_,i)=>i+1))
+ assert.equal(villas.length,n)
+ assert.equal(new Set(villas.map(v=>v.site)).size,n)
+ for(const v of villas)assert.ok(indoors(spawn(v.id)))
 }
-assert.equal((await once(open(),'close'))[0],4001)
-clients[0].send(JSON.stringify({x:1,z:0}))
-await new Promise(r=>setTimeout(r,350))
-const state=JSON.parse((await once(clients[1],'message'))[0]).players
-assert.equal(state.length,10)
-assert.ok(state[0].x>-3.2)
-clients[0].close()
-await once(clients[0],'close')
-const replacement=open()
-assert.equal(JSON.parse((await once(replacement,'message'))[0]).id,1)
-for(const c of [...clients,replacement])c.close()
+configure([])
+const url='ws://127.0.0.1:'+(process.env.PORT||3000)
+const timeout=setTimeout(()=>process.exit(1),45000)
+const sleep=ms=>new Promise(r=>setTimeout(r,ms))
+async function until(fn){
+ while(!fn())await sleep(15)
+}
+async function join(token=''){
+ const c=new WebSocket(url+'/?resume='+token)
+ c.on('message',buf=>{
+  const msg=JSON.parse(buf)
+  if(msg.id)c.hello=msg
+  if(msg.roster)c.room=msg
+  if(msg.start)c.match=msg
+  if(msg.players)c.state=msg.players
+ })
+ await until(()=>c.hello)
+ return c
+}
+const ready=(c,ready=true)=>c.send(JSON.stringify({ready}))
+const a=await join()
+ready(a)
+await until(()=>a.room?.deadline)
+const b=await join()
+await until(()=>a.room.roster.length===2)
+assert.equal(a.room.deadline,0)
+ready(b)
+await until(()=>a.room.deadline)
+ready(a,false)
+await until(()=>!a.room.deadline)
+const others=[]
+for(let i=3;i<=10;i++)others.push(await join())
+assert.equal((await once(new WebSocket(url),'close'))[0],4001)
+for(const c of others)c.close()
+await until(()=>a.room.roster.length===2)
+assert.ok(!a.state)
+ready(a)
+await until(()=>a.room.deadline&&b.room.deadline)
+assert.equal(a.room.deadline,b.room.deadline)
+assert.equal(a.room.deadline-a.room.serverTime,30000)
+console.log('OK: 1–10 villas, capacity, join reset, unready, shared timer')
+await until(()=>a.match&&b.state)
+assert.ok(a.match.serverTime>=a.room.deadline)
+assert.deepEqual(a.match.ids,[1,2])
+assert.deepEqual(b.match.ids,a.match.ids)
+assert.equal(b.state.length,2)
+assert.equal((await once(new WebSocket(url),'close'))[0],4002)
+const x=b.state[0].x
+a.send(JSON.stringify({x:1,z:0}))
+await until(()=>b.state[0].x>x)
+a.close()
+await until(()=>b.state.length===1)
+const back=await join(a.hello.token)
+await until(()=>back.state)
+assert.equal(back.hello.id,1)
+assert.ok(back.state.find(p=>p.id===1).x>x)
+back.close();b.close()
+await Promise.all([once(back,'close'),once(b,'close')])
+const fresh=await join()
+await until(()=>fresh.room)
+assert.equal(fresh.room.deadline,0)
+assert.equal(fresh.room.roster.length,1)
+fresh.close()
 clearTimeout(timeout)
-console.log('OK: 10 players, full map, movement, slot reuse')
+console.log('OK: full countdown, two-player start, movement, late join, resume, new lobby')

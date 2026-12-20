@@ -35,6 +35,20 @@ output[hidden],footer[hidden]{display:none}
 #nearby button{font-size:13px;background:#315449}
 #bag .dropping button:enabled{border-color:#e89965}
 #voiceLine{position:fixed;bottom:30%;left:50%;transform:translateX(-50%);pointer-events:none;color:#fff4d6;text-shadow:0 2px 4px #150b04;font:bold 19px Arial;opacity:0;transition:opacity .15s}
+section{background:linear-gradient(90deg,#192c2ce6,#192c2c22),linear-gradient(#6fabad,#f9c275 55%,#bf6740 55%);padding:5vw;display:flex;align-items:center;justify-content:space-around;gap:4vw;overflow:auto;isolation:isolate}
+section svg{position:absolute;width:100%;height:100%;inset:0;z-index:-1}
+section h1{font-size:clamp(34px,6vw,100px);text-shadow:0 4px #462c2844;margin-bottom:16px}
+#room{width:min(390px,85vw);box-sizing:border-box;padding:24px;border-radius:16px;background:#132626f5;box-shadow:0 18px 48px #29120f44}
+#room header,#roster div{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#room header{font-size:20px;margin-bottom:15px}
+#roster div{border-top:1px solid #fff2;padding:9px 0}
+#roster b{color:#d2c6af;font-size:13px}
+#roster .yes{color:#85e0b0}
+#room p{color:#ffd47d;font-size:15px;line-height:1.45;font-variant-numeric:tabular-nums}
+#room button{width:100%}#room button:disabled{opacity:.6}
+#room button[aria-pressed=true]{background:#36514c;color:#fff4d6}
+body:has(section:not([hidden])) :is(footer,#music){display:none}
+@media(max-width:740px),(max-height:560px){section{flex-direction:column;justify-content:safe center;gap:18px}section h1{font-size:32px;margin:8px 0}section br{display:none}#room{padding:18px}}
 </style>
 <div id="voiceLine"></div>
 <div id="bag" hidden><article><header><h2>Инвентарь</h2><b id="stats"></b><button id="closeBag">Tab　×</button></header>
@@ -52,6 +66,17 @@ output[hidden],footer[hidden]{display:none}
 <div style="height:3px;background:#ffffff30;margin-top:5px"><div style="height:100%;background:#ffcb6b;transform-origin:left"></div></div></div>
 <div id="aim" hidden style="position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:24px Arial;text-shadow:0 1px 3px black;pointer-events:none">+</div>
 <output hidden><kbd></kbd><div><small></small><b></b></div><i></i></output>
-<section><small>САНТА-ЛУСИЯ　 /　 01</small><h1>Симулятор<br>картеля</h1><button disabled>Загрузка карты…</button></section>
+<section>
+<svg viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<circle cx="705" cy="320" r="127" fill="#ffdd91"/>
+<path fill="#ac6045" d="M0 460L270 384 400 433 536 360 577 365 640 416 712 387 818 289 932 280 1200 400V720H0Z"/>
+<path fill="#844438" d="M0 410L330 480 530 417 650 492 920 400 1200 463V720H0Z"/>
+<path fill="#d78a51" d="M0 555L490 479 860 520 1200 485V720H0Z"/>
+<path fill="#efb570" d="M590 482L605 482 670 528 543 597 791 720H358L494 594 635 528Z"/>
+<path fill="#34463a" d="M0 636L95 628V509H68L44 482V411H65V473L76 484H95V362L110 348 124 362V454H143L151 445V395H172V459L153 478H124V625L320 669 416 720H0Z"/>
+<path fill="#182c2c" opacity=".35" d="M0 0H1200V720H0Z"/>
+</svg>
+<div><small>САНТА-ЛУСИЯ　 /　 ЛОББИ</small><h1>Симулятор <br>картеля</h1></div>
+<div id="room"><header>Игроки <span id="count">0 / 10</span></header><div id="roster"></div><p id="status" role="status">Подключение…</p><button disabled>Готов</button></div></section>
 <button id="music" style="position:fixed;right:3%;top:4%;z-index:3;font-size:14px;padding:12px;background:#152222de;color:#ffdc91" aria-pressed="true">♫ Музыка вкл.</button>
-<script type="module" src="/game.mjs"></script></html>
+<script type="module" src="/lobby.mjs"></script></html>

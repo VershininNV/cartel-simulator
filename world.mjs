@@ -26,7 +26,7 @@ export function pickup(p,loot,ammo,medical=[]){
  return result
 }
 export const names=['Кулаки','Нож «Звезда»','Мачете','Револьвер','АКСУ','Золотой АК']
-export const indoors=p=>p.y<2.8&&houses.some(([x,z])=>Math.abs(p.x-x)<4&&Math.abs(p.z-z)<3.35)
+export const indoors=p=>p.y<2.8&&(villas.some(v=>{const [x,z]=v.point(0,-5.5);return Math.abs(p.x-x)<(v.angle%Math.PI?3.5:8)&&Math.abs(p.z-z)<(v.angle%Math.PI?8:3.5)})||houses.some(([x,z])=>Math.abs(p.x-x)<4&&Math.abs(p.z-z)<3.35))
 export const eye=p=>p.y+(p.c?1.13:1.72)
 export const solids=[]
 for(const [i,[x,z]] of houses.entries()){
@@ -41,9 +41,14 @@ function random(){seed=seed*16807%2147483647;return seed/2147483647}
 export const cacti=Array.from({length:110},()=>[random()*112-56,random()*112-56,.55+random()])
 export const edge=96
 const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
+export const villas=[]
+export const onLot=(x,z,r=0)=>villas.some(v=>Math.max(Math.abs(x-v.x),Math.abs(z-v.z))<=14+r)
 function hill(x,z){
+ if(onLot(x,z,1))return 0
  const a=Math.abs(x),b=Math.abs(z)
- return smooth((Math.max(a,b)-48)/26)*smooth((Math.min(a,b)-5)/17)*
+ let slope=1
+ for(const v of villas)slope=Math.min(slope,smooth((Math.max(Math.abs(x-v.x),Math.abs(z-v.z))-15)/11))
+ return slope*smooth((Math.max(a,b)-48)/26)*smooth((Math.min(a,b)-5)/17)*
  (5+2.6*Math.sin(x*.105+z*.06)+1.8*Math.cos(z*.16-x*.04)+.55*Math.sin(x*.32)*Math.cos(z*.28))
 }
 // Match the diagonal of each two-metre terrain cell.
@@ -56,15 +61,65 @@ for(let i=0;i<320;i++){
  const x=random()*202-101,z=random()*202-101
  if(Math.max(Math.abs(x),Math.abs(z))>55)cacti.push([x,z,.5+random()*1.25])
 }
+const rawRocks=[]
 export const rocks=[]
 for(let i=0;i<180;i++){
  const x=random()*192-96,z=random()*192-96
  if(Math.max(Math.abs(x),Math.abs(z))<50||Math.min(Math.abs(x),Math.abs(z))<6)continue
  const w=1.1+random()*3,d=w*(.65+random()*.45),h=w*(.36+random()*.38),y=elevation(x,z)
- rocks.push([x,z,w,d,h,y])
- solids.push([x,z,w*.76,d*.76,y+h*.91,Math.max(0,y-1.6)])
+ rawRocks.push([x,z,w,d,h])
 }
-for(const [x,z,s] of cacti){
+const townSize=solids.length
+const sites=[[-22,-76],[22,-76],[65,-54],[78,-17],[65,54],[22,76],[-22,76],[-65,54],[-78,17],[-65,-54]]
+export function configure(ids){
+ solids.length=townSize;rocks.length=0;villas.length=0
+ ids.forEach((id,i)=>{
+  const site=Math.floor(i*10/ids.length),[x,z]=sites[site]
+  const angle=Math.abs(x)>Math.abs(z)?-Math.sign(x)*Math.PI/2:z>0?Math.PI:0
+  const dx=Math.round(Math.sin(angle)),dz=Math.round(Math.cos(angle))
+  const point=(u,v)=>[x+u*dz+v*dx,z+v*dz-u*dx]
+  const parts=[]
+  function add(u,v,w,d,h,kind,b=0,solid=true){
+   const [a,c]=point(u,v),W=dx?d:w,D=dx?w:d
+   parts.push([a,c,W,D,h,kind,b])
+   if(solid)solids.push([a,c,W,D,h+b,b])
+  }
+  villas.push({id,x,z,site,point,angle,parts})
+  add(0,-11,26,.36,2.2,'wall')
+  for(const s of [-1,1]){
+   add(s*13,0,.36,22,2.2,'wall')
+   add(s*7.5,11,11,.36,2.2,'wall')
+   add(s*2.2,11,.55,.65,3.2,'wall')
+   add(s*11.4,9.4,3,3,3.5,'wall')
+   add(s*11.4,9.4,3.4,3.4,.28,'roof',3.5)
+   add(s*8,-5.5,.28,7,4,'wall')
+   add(s*4.55,-2,6.9,.26,4,'wall')
+   for(const [v,l] of [[-7,4],[-2.7,1.4]])add(s*3,v,.2,l,4,'wall')
+   for(const u of [2,5,7.8])add(s*u,-.25,.25,.25,3,'wood')
+   add(s*5,-1,1.2,.3,1.4,'accent',1,false)
+   add(s*5,-1.84,1.7,.1,1.4,'wood',1,false)
+  }
+  add(0,-9,16,.3,4,'wall')
+  add(0,-2,2.2,.26,1.35,'wall',2.65)
+  add(0,-5.5,16.7,7.7,.4,'roof',4)
+  add(0,-1,16.5,2.1,.2,'accent',3)
+  add(0,11,5,.7,.25,'roof',3.2)
+  add(0,3,3,3,.52,'wall');add(0,3,2.7,2.7,.04,'water',.52)
+  add(0,3,.42,.42,1.4,'wall')
+  add(-8.5,2.5,5,5,3,'wall');add(-8.5,2.5,5.4,5.4,.28,'roof',3)
+  add(-8.5,5.05,2,.1,2.35,'wood',0,false)
+  add(-5.5,-7,3,1.6,.6,'wood');add(5.5,-7,3,1,.95,'wood')
+ })
+ for(const [x,z,w,d,h] of rawRocks){
+  if(onLot(x,z,3))continue
+  const y=elevation(x,z)
+  rocks.push([x,z,w,d,h,y])
+  solids.push([x,z,w*.76,d*.76,y+h*.91,Math.max(0,y-1.6)])
+ }
+ for(const [x,z,s] of cacti){
+ if(onLot(x,z))continue
  if(Math.min(Math.abs(x),Math.abs(z))<4.2||houses.some(([u,v])=>Math.abs(x-u)<5&&Math.abs(z-v)<5.6))continue
  solids.push([x,z,.52*s,.52*s,elevation(x,z)+3.2*s,Math.max(0,elevation(x,z)-.4)])
 }
+}
+configure([])
