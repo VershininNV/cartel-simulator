@@ -19,7 +19,7 @@ assert.equal(p.y,0)
 world.tick(p,{c:true,j:true})
 assert.equal(p.y,0)
 assert.ok(p.c)
-Object.assign(p,{x:-11,z:-10,w:4})
+Object.assign(p,{x:-11,z:-10,w:4,mag:8})
 Object.assign(q,{x:-11,z:-15})
 world.tick(p,{f:true,a:Math.PI})
 assert.equal(q.hp,100)
@@ -40,3 +40,33 @@ assert.ok(tumble.vx>.1)
 for(let n=0;n<300;n++)world.update()
 assert.equal(bird.dead,0)
 console.log('OK: 9 interiors, pickups, jump, crouch, wall, combat, respawns, tumbleweed')
+for(const i of [3,6]){
+ const [x,z]=houses[i],capacity=i===3?12:8,ticks=i===3?35:50
+ const a={...spawn(1),x,z:z-.6},b={...spawn(2),x:x+1,z:z-.6}
+ const sim=createWorld(new Map([[1,a],[2,b]]))
+ sim.tick(a,{e:true})
+ assert.equal(a.mag,capacity)
+ a.x=b.x
+ sim.tick(a,{e:true});sim.tick(b,{e:true})
+ assert.equal(a.reserve,12);assert.equal(b.reserve,0)
+ assert.equal(sim.snapshot().ammo[i],true)
+ sim.tick(a,{f:true})
+ assert.equal(a.mag,capacity-1)
+ sim.tick(a,{r:true})
+ assert.equal(a.reload,ticks)
+ for(let n=0;n<ticks;n++)sim.tick(a,{f:true})
+ assert.equal(a.mag,capacity);assert.equal(a.reserve,11)
+ for(let n=0;n<capacity+2;n++){
+ sim.tick(a,{f:true})
+ for(let k=0;k<20;k++)sim.tick(a,{})
+ }
+ assert.equal(a.mag,0)
+ assert.equal(sim.snapshot().events.length,capacity+1)
+ a.reserve=3
+ sim.tick(a,{r:true})
+ for(let n=0;n<ticks;n++)sim.tick(a,{})
+ assert.equal(a.mag,3);assert.equal(a.reserve,0)
+ for(let n=0;n<500;n++)sim.update()
+ assert.equal(sim.snapshot().ammo[i],false)
+}
+console.log('OK: pistol, carbine, ammo contention, reload lock, partial refill, dry fire, respawn')

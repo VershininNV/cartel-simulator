@@ -1,5 +1,5 @@
 import * as T from './three.module.js'
-import {houses,solids,gear,names,indoors,eye,cacti} from './world.mjs'
+import {houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve} from './world.mjs'
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.1,220)
 scene.background=new T.Color(0x97d6de)
 scene.fog=new T.FogExp2(0xffddb4,.013)
@@ -328,6 +328,46 @@ const fauna=Array.from({length:18},(_,i)=>{
  }
  return g
 })
+const boxes=houses.map(([x,z])=>{
+ const g=new T.Group();scene.add(g);g.position.set(x+1.08,1.12,z-1.6)
+ part(g,0x405331,0,0,0,.46,.29,.34)
+ part(g,0x6f803d,0,.15,0,.49,.065,.37)
+ for(const side of [-1,1])part(g,gold,side*.14,0,0,.042,.32,.355)
+ for(let i=-1;i<=1;i++)part(g,cream,i*.055,0,.177,.029,.12,.02)
+ return g
+})
+const counter=document.querySelector('#ammo')
+let effects,noise,ads=false,zoom=0,kick=0
+function enableEffects(){
+ if(!window.AudioContext)return
+ if(!effects){
+ effects=new AudioContext()
+ noise=effects.createBuffer(1,Math.floor(effects.sampleRate*.55),effects.sampleRate)
+ const samples=noise.getChannelData(0)
+ for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1
+ }
+ effects.resume()
+}
+function sound(kind,volume=1){
+ if(!effects||effects.state!=='running')return
+ const t=effects.currentTime,rifle=kind===4,click=kind<3
+ const duration=click?.065:rifle?.46:.28
+ const source=effects.createBufferSource(),filter=effects.createBiquadFilter(),gain=effects.createGain()
+ source.buffer=noise
+ filter.type=click?'bandpass':'lowpass'
+ filter.frequency.setValueAtTime(click?1900:rifle?7400:5300,t)
+ filter.frequency.exponentialRampToValueAtTime(click?850:330,t+duration)
+ gain.gain.setValueAtTime(volume*(click?.21:.58),t)
+ gain.gain.exponentialRampToValueAtTime(.0001,t+duration)
+ source.connect(filter).connect(gain).connect(effects.destination)
+ source.start(t);source.stop(t+duration)
+ if(click)return
+ const bass=effects.createOscillator(),level=effects.createGain()
+ bass.frequency.setValueAtTime(rifle?145:210,t)
+ bass.frequency.exponentialRampToValueAtTime(46,t+.13)
+ level.gain.setValueAtTime(.36*volume,t);level.gain.exponentialRampToValueAtTime(.0001,t+.21)
+ bass.connect(level).connect(effects.destination);bass.start(t);bass.stop(t+.22)
+}
 const firstWeapon=new T.Group();camera.add(firstWeapon);scene.add(camera)
 firstWeapon.position.set(.31,-.28,-.61);firstWeapon.rotation.y=Math.PI
 let socket,id,yaw=0,pitch=.18,keys=new Set(),free=false,locked=false,dirty=false,hitUntil=0
@@ -336,7 +376,7 @@ function send(action){
  const down=(a,b)=>Number(keys.has(a)||keys.has(b))
  const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),z=down('KeyS','ArrowDown')-down('KeyW','ArrowUp')
  const c=Math.cos(yaw),s=Math.sin(yaw)
- socket.send(JSON.stringify({x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',f:action==='attack'}))
+ socket.send(JSON.stringify({x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch:pitch-kick,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',r:action==='KeyR',f:action==='attack'}))
  dirty=false
 }
 setInterval(()=>send(),200)
@@ -348,28 +388,35 @@ onkeydown=e=>{
  keys.add(e.code);send(e.code)
 }
 onkeyup=e=>{keys.delete(e.code);send()}
-onblur=()=>{keys.clear();send()}
+onblur=()=>{ads=false;keys.clear();send()}
 function capture(){
  free=false
  try{canvas.requestPointerLock?.()?.catch(()=>{})}catch{}
 }
 document.onpointerlockchange=()=>{
- if(locked&&!document.pointerLockElement)free=true
+ if(locked&&!document.pointerLockElement){free=true;ads=false}
  locked=document.pointerLockElement===canvas
 }
 document.onmousemove=e=>{
  if(!id||free||(!locked&&e.target!==canvas))return
- yaw-=e.movementX*.0035;pitch=T.MathUtils.clamp(pitch+e.movementY*.0035,-1.15,1.33)
+ const sensitivity=.0035*(1-.53*zoom)
+ yaw-=e.movementX*sensitivity;pitch=T.MathUtils.clamp(pitch+e.movementY*sensitivity,-1.15,1.33)
  dirty=true
 }
+canvas.oncontextmenu=e=>e.preventDefault()
+document.addEventListener('mouseup',e=>{if(e.button===2)ads=false})
 canvas.onmousedown=e=>{
- if(!id||e.button!==0)return
+ if(!id||![0,2].includes(e.button))return
  if(free){capture();return}
  if(!locked)capture()
+ const p=actors.get(id)?.target
+ if(e.button===2){ads=true;return}
+ if(p?.w>=3&&!p.mag&&!p.reload)sound(1)
  send('attack')
 }
 button.disabled=false;button.textContent='Войти на карту  →'
 button.onclick=()=>{
+ enableEffects()
  startMusic();capture()
  button.disabled=true;button.textContent='Подключение…'
  socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
@@ -380,10 +427,22 @@ button.onclick=()=>{
  if(!me)return
  menu.hidden=true;hud.hidden=false;aim.hidden=false
  hud.querySelector('span').textContent=data.length+' / 10　·　♥ '+me.hp+'　·　'+names[me.w]
- let prompt=''
+ const spec=guns[me.w],previous=actors.get(id)?.target
+ counter.hidden=!spec||!!me.dead
+ if(spec){
+ const label=me.reload?'ПЕРЕЗАРЯДКА':!me.mag?(me.reserve?'R · ПЕРЕЗАРЯДИТЬ':'НЕТ ПАТРОНОВ'):names[me.w].toUpperCase()
+ counter.firstElementChild.textContent=label
+ counter.querySelector('strong').textContent=String(me.mag).padStart(2,'0')
+ counter.querySelector('span').textContent='/ '+me.reserve
+ counter.lastElementChild.firstElementChild.style.transform='scaleX('+(me.reload?1-me.reload/spec.ticks:me.mag/spec.capacity)+')'
+ if(previous&&!!previous.reload!==!!me.reload)sound(1)
+ }
+ if(!spec||me.dead){ads=false;kick=0}
+ const item=pickup(me,packet.loot,packet.ammo)
+ const prompt=item?'E  ·  '+(item.box?'Патроны +'+Math.min(ammoAmount,maxReserve-me.reserve):names[gear[item.i]]):''
  pickups.forEach((g,i)=>{
  g.visible=!packet.loot[i]
- if(g.visible&&Math.hypot(me.x-g.position.x,me.z-g.position.z)<2)prompt='E  ·  '+names[gear[i]]
+ boxes[i].visible=!packet.ammo[i]
  })
  hint.textContent=me.dead?'Возрождение через '+Math.ceil(me.dead/25):free?'Кликните для возврата в игру':prompt
  packet.objects.forEach((o,i)=>{
@@ -413,6 +472,13 @@ button.onclick=()=>{
  g.attack=performance.now()+220
  if(who===id&&hit)hitUntil=g.attack
  if(gun){
+ const shooter=g.target
+ sound(shooter.w,1/(1+Math.hypot(me.x-shooter.x,me.z-shooter.z)*.12))
+ if(who===id){
+ kick=Math.min(.18,kick+(shooter.w===4?.108:.062)*(1-.42*zoom))
+ pitch=Math.max(-1.15,pitch-kick*.13)
+ dirty=true
+ }
  const p=g.target,beam=part(scene,0xffcb53,p.x+Math.sin(p.a)*range/2,eye(p)-Math.tan(angle)*range/2,p.z+Math.cos(p.a)*range/2,.024,.024,range/Math.cos(angle))
  beam.rotation.set(angle,p.a,0,'YXZ')
  setTimeout(()=>scene.remove(beam),85)
@@ -420,6 +486,7 @@ button.onclick=()=>{
  }
  }
  socket.onclose=()=>{
+ counter.hidden=true;ads=false;kick=zoom=0;camera.fov=58;camera.updateProjectionMatrix()
  document.exitPointerLock?.()
  id=null;keys.clear();menu.hidden=false;hud.hidden=aim.hidden=true;hint.textContent=''
  for(const g of actors.values())scene.remove(g)
@@ -430,7 +497,8 @@ button.onclick=()=>{
 let last=0
 const ray=new T.Ray(),bounds=solids.map(([x,z,w,d,h])=>new T.Box3(new T.Vector3(x-w/2,0,z-d/2),new T.Vector3(x+w/2,h,z+d/2)))
 renderer.setAnimationLoop(t=>{
- const blend=1-Math.exp(-18*(t-last)/1000);last=t
+ const dt=(t-last)/1000,blend=1-Math.exp(-18*dt);last=t
+ if(kick>.0001){kick*=Math.exp(-10*dt);dirty=true}else kick=0
  if(dirty)send()
  aim.style.color=t<hitUntil?'#ff5429':'white'
  aim.textContent=t<hitUntil?'×':'+'
@@ -456,6 +524,11 @@ renderer.setAnimationLoop(t=>{
  const me=actors.get(id)
  if(me){
  const p=me.target
+ const aiming=ads&&!free&&!p.dead&&!p.reload&&p.w>=3
+ zoom+=((aiming?1:0)-zoom)*blend
+ const fov=58-zoom*(p.w===4?30:21)
+ if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
+ aim.style.fontSize=(24-zoom*7)+'px'
  ray.origin.copy(me.position);ray.origin.y+=eye(p)-p.y
  ray.direction.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch))
  let distance=indoors(p)||p.w>=3?0:4.7
@@ -473,10 +546,12 @@ renderer.setAnimationLoop(t=>{
  me.visible=!!distance&&!p.dead
  firstWeapon.visible=!distance&&!p.dead
  const strike=Math.max(0,((me.attack||0)-t)/220)
- firstWeapon.rotation.x=strike*(p.w>=3?.22:1.04)
- firstWeapon.position.z=-.61-(p.w<3?.28:0)*strike
+ const loading=p.reload?Math.sin(Math.PI*p.reload/guns[p.w].ticks):0
+ firstWeapon.rotation.x=strike*(p.w>=3?.16:1.04)-loading*.48
+ firstWeapon.rotation.z=loading*.73
+ firstWeapon.position.set(.31*(1-zoom),-.28+.105*zoom-.14*loading,-.61-.14*zoom-(p.w<3?.28:0)*strike+kick*.8)
  ray.at(distance,camera.position)
- camera.rotation.set(-pitch,yaw,0,'YXZ')
+ camera.rotation.set(-pitch+kick,yaw,0,'YXZ')
  }else{
  camera.position.set(6+Math.sin(t*.00015)*4,5,14);camera.lookAt(-3,1,-9)
  }
