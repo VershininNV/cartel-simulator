@@ -1,4 +1,24 @@
 import * as T from './three.module.js'
+// Sections are [height, lateral radius, depth radius, forward offset] in local space.
+export function profile(rows,n=10){
+ const points=[],indices=[]
+ for(const [i,[y,w,d,z=0]] of rows.entries()){
+  for(let j=0;j<n;j++){
+   const a=(j+.5)*2*Math.PI/n
+   points.push(Math.sin(a)*w,y,z+Math.cos(a)*d)
+   if(i){
+    const u=(i-1)*n+j,v=(i-1)*n+(j+1)%n
+    indices.push(u,v,u+n,v,v+n,u+n)
+   }
+  }
+ }
+ const end=(rows.length-1)*n
+ for(let j=1;j<n-1;j++)indices.push(0,j+1,j,end,end+j,end+j+1)
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.Float32BufferAttribute(points,3))
+ geo.setIndex(indices);geo.computeVertexNormals()
+ return geo
+}
 const cache=new Map()
 export function weapon(w){
  if(!cache.has(w))cache.set(w,build(w))
@@ -13,7 +33,15 @@ function build(w){
  const m=new T.Mesh(geo,new T.MeshStandardMaterial({color:c,flatShading:true,metalness:metal?.26:.03,roughness:metal?.34:.78}))
  m.position.set(x,y,z);m.castShadow=true;g.add(m);return m
  }
- const block=(c,x,y,l,h,d,z=0,r=0)=>{const m=add(new T.BoxGeometry(l,h,d),c,x,y,z);m.rotation.z=r;return m}
+ function block(c,x,y,l,h,d,z=0,r=0){
+  const bevel=Math.min(l,h,d)*.15
+  const path=new T.Shape()
+  const a=l/2-bevel,b=h/2-bevel
+  path.moveTo(-a,-b);path.lineTo(a,-b);path.lineTo(a,b);path.lineTo(-a,b);path.closePath()
+  const geo=new T.ExtrudeGeometry(path,{depth:d-2*bevel,bevelSegments:1,bevelSize:bevel,bevelThickness:bevel})
+  geo.translate(0,0,-d/2+bevel)
+  const m=add(geo,c,x,y,z);m.rotation.z=r;return m
+ }
  const rod=(c,x,y,l,r,z=0,side=false)=>{
  const m=add(new T.CylinderGeometry(r,r,l,12),c,x,y,z)
  if(side)m.rotation.x=Math.PI/2
@@ -42,13 +70,18 @@ function build(w){
  if(w<=2){
  if(w===2){
  shape(wood,[[-.18,.025],[-.16,.06],[.12,.044],[.12,-.042],[-.12,-.04],[-.17,-.064]],.066)
- for(const x of [-.13,-.02,.08])rod(dark,x,.006,.074,.009,0,true)
+ for(const x of [-.13,-.02,.08]){
+  rod(dark,x,.006,.074,.011,0,true);rod(brass,x,.006,.077,.006,0,true)
+ }
+ for(const s of [-1,1])block(0x743c26,-.016,.031,.216,.005,.003,s*.035,-.03)
  shape(steel,[[.12,.046],[.6,.062],[.85,.108],[.814,.046],[.748,-.009],[.63,-.048],[.42,-.066],[.12,-.046]],.025)
  shape(bright,[[.12,-.036],[.42,-.05],[.63,-.031],[.748,.004],[.85,.108],[.814,.046],[.748,-.009],[.63,-.048],[.42,-.066],[.12,-.046]],.028)
  }else{
  rod(0xe9c384,0,0,.3,.055)
  for(const x of [-.15,-.125,.12,.14])rod(dark,x,0,.012,.057)
  rod(brass,-.173,0,.04,.06)
+ for(const x of [-.11,-.095,.09,.105])rod(brass,x,0,.006,.058)
+ shape(bright,[[.18,-.055],[.45,-.055],[.58,-.035],[.68,.016],[.46,-.036],[.18,-.036]],.032)
  block(bright,.161,0,.026,.225,.078,0,-.21)
  shape(steel,[[.18,.052],[.49,.044],[.68,.016],[.58,-.035],[.45,-.055],[.18,-.055]],.028)
  shape(dark,[[.22,.025],[.54,.02],[.46,.006],[.22,.009]],.031)
@@ -65,7 +98,16 @@ function build(w){
  rod(steel,.31,.044,.16,.012)
  rod(dark,.132,.066,.16,.082)
  rod(bright,.132,.066,.152,.083)
- for(const s of [-1,1])block(steel,.139,.063,.113,.025,.009,s*.081)
+ for(let j=0;j<6;j++){
+  const a=j*Math.PI/3
+  rod(0x878e96,.147,.066+.073*Math.cos(a),.105,.015,.073*Math.sin(a))
+  rod(brass,.055,.066+.054*Math.cos(a),.008,.013,.054*Math.sin(a))
+ }
+ rod(steel,.455,.103,.015,.046)
+ for(const s of [-1,1]){
+  block(dark,-.023,.148,.046,.023,.013,s*.024)
+  for(let j=0;j<5;j++)block(0x743b29,-.075-j*.004,-.115-j*.018,.079,.005,.006,s*.046,.23)
+ }
  block(dark,.486,.16,.046,.026,.019)
  block(steel,-.06,.113,.094,.023,.04,0,-.58)
  add(new T.TorusGeometry(.062,.009,5,12),steel,.104,-.059).scale.y=.76
@@ -82,6 +124,19 @@ function build(w){
  const end=fancy?.99:.744
  rod(metal,(end+.45)/2,.083,end-.45,.026)
  rod(metal,end-.038,.083,.086,.038)
+ rod(0x101419,end+.006,.083,.004,.023)
+ for(const x of [end-.078,end-.052,end-.023])rod(trim,x,.083,.007,.04)
+ for(let i=0;i<5;i++){
+  block(trim,-.017-i*.006,-.065-i*.026,.094,.009,.087,0,-.26)
+  block(trim,.398+i*.032,.083,.012,.09,.121)
+ }
+ for(const s of [-1,1]){
+  block(trim,.244,.191,.063,.036,.014,s*.028)
+  block(metal,end-.105,.21,.023,.048,.012,s*.025)
+  block(trim,.014,.067,.115,.019,.012,s*.06,-.12)
+ }
+ block(dark,.242,.17,.092,.012,.065)
+ block(trim,end-.105,.206,.013,.035,.01)
  rod(trim,.623,.14,fancy?.29:.12,.021)
  block(metal,end-.105,.13,.034,.14,.035)
  block(stock,.465,.067,.228,.102,.117)
@@ -98,6 +153,7 @@ function build(w){
  if(fancy){
  shape(stock,[[-.088,.103],[-.47,.128],[-.49,-.072],[-.118,.014]],.103)
  block(gold,-.481,.027,.02,.205,.115,0,.08)
+ for(const s of [-1,1])for(let i=0;i<6;i++)block(brass,-.19-i*.043,.049,.032,.032,.006,s*.055,.785)
  for(const s of [-1,1])for(const x of [-.422,-.342,-.262,.406,.486]){
  block(0xa37e50,x,.068,.052,.052,.006,s*(x<0?.054:.061),.785)
  block(stock,x,.068,.038,.038,.008,s*(x<0?.058:.065),.785)
