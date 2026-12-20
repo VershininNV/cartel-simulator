@@ -1,6 +1,6 @@
 import * as T from './three.module.js'
 import {socket,id,start,origin} from './lobby.mjs'
-import {stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
+import {captureRadius,captureTicks,inZone,stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
 import {createSky} from './sky.mjs'
 import {weapon} from './models.mjs'
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.1,220)
@@ -211,7 +211,13 @@ for(const v of villas){
   detail(s*11.4,10.94,2.7,2.1,.48,.06,ink)
  }
  detail(2.2,11,4.6,.09,3,.09,wood)
- detail(3.35,11,5.48,2.3,1.18,.08,accent)
+ const [fx,fz]=v.point(3.35,11)
+ v.flag=part(scene,accent,fx,5.48,fz,2.3,1.18,.08,box,0,v.angle)
+ v.flag.material=v.flag.material.clone()
+ const [cx,cz]=v.point(0,6.6)
+ v.ring=new T.Mesh(new T.RingGeometry(captureRadius-.14,captureRadius,48),new T.MeshBasicMaterial({color:gold,side:T.DoubleSide}))
+ v.ring.rotation.x=-Math.PI/2;v.ring.position.set(cx,.045,cz)
+ v.ring.visible=false;scene.add(v.ring)
  detail(3.35,11,5.48,.61,.62,.1,cream).rotation.z=.785
  for(const [u,l] of [[-10,-6],[10,-5],[9,4],[6,6]]){
   detail(u,l,1.9,.38,3.8,.38,wood,tube)
@@ -647,10 +653,10 @@ function drawMap(p){
  ctx.drawImage(atlas,0,0)
  for(const v of villas){
   const [u,w]=mapPoint(v.x,v.z)
-  ctx.fillStyle=v.id===id?'#ffd36a':'#ffe6c1';ctx.beginPath();ctx.arc(u,w,14,0,Math.PI*2);ctx.fill()
-  ctx.fillStyle='#192928';ctx.font='bold 18px Arial';ctx.textAlign='center';ctx.fillText(v.id,u,w+6)
+  ctx.fillStyle=v.owner===id?'#ffd36a':'#ffe6c1';ctx.beginPath();ctx.arc(u,w,14,0,Math.PI*2);ctx.fill()
+  ctx.fillStyle='#192928';ctx.font='bold 18px Arial';ctx.textAlign='center';ctx.fillText(v.owner||"–",u,w+6)
  }
- for(const pos of [depot,...villas.filter(v=>v.id===id).map(v=>v.point(-8.5,2.5))]){
+ for(const pos of [depot,...villas.filter(v=>v.owner===id).map(v=>v.point(-8.5,2.5))]){
   const [x,y]=mapPoint(...pos)
   ctx.fillStyle='#183d39';ctx.fillRect(x-11,y-11,22,22)
   ctx.fillStyle='#ffdb75';ctx.font='bold 18px Arial';ctx.textAlign='center';ctx.fillText('F',x,y+6)
@@ -875,7 +881,7 @@ function renderStock(){
  const {me,stock,at,refill}=supplyData
  if(at===null){supply.close();return}
  const city=at===0
- document.querySelector('#stockTitle').textContent=city?'Городской склад':'Оружейная · Вилла №'+id
+ document.querySelector('#stockTitle').textContent=city?'Городской склад':'Оружейная · Вилла №'+at
  document.querySelector('#stockInfo').textContent=city?'Пополнение через '+Math.ceil(refill/25)+' с · Общий запас города':'Пополнение на городском складе у перекрёстка · Метка F'
  supply.querySelector('nav').hidden=!city
  carry.setAttribute('aria-pressed',String(!shipping));ship.setAttribute('aria-pressed',String(shipping))
@@ -892,7 +898,7 @@ function renderStock(){
 carry.onclick=()=>{shipping=false;renderStock()}
 ship.onclick=()=>{shipping=true;renderStock()}
 document.querySelector('#leaveStock').onclick=()=>supply.close()
-supply.onclose=()=>{if(!menu.hidden)capture()}
+supply.onclose=()=>{if(!menu.hidden&&!finished)capture()}
 function groundModel(d){
  const g=new T.Group()
  if(d.pack){
@@ -990,7 +996,7 @@ function toggleBag(open){
 }
 document.querySelector('#closeBag').onclick=()=>toggleBag(false)
 function send(action){
- if(socket?.readyState!==1||!id)return
+ if(finished||socket?.readyState!==1||!id)return
  const down=(a,b)=>Number(keys.has(a)||keys.has(b))
  const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),z=down('KeyS','ArrowDown')-down('KeyW','ArrowUp')
  const c=Math.cos(yaw),s=Math.sin(yaw)
@@ -999,6 +1005,7 @@ function send(action){
 }
 setInterval(()=>send(),200)
 onkeydown=e=>{
+ if(finished)return
  if(supply.open){if(e.code==='KeyF'&&!e.repeat)supply.close();return}
  if(e.code==='KeyF'&&!e.repeat&&bag.hidden&&supplyData&&supplyData.at!==null){
   keys.clear();free=true;ads=orbit=firing=false;send();document.exitPointerLock?.()
@@ -1041,6 +1048,7 @@ canvas.oncontextmenu=e=>e.preventDefault()
 document.addEventListener('mouseup',e=>{if(e.button===0){firing=false;send()}if(e.button===2)ads=false;if(e.button===1)orbit=false})
 canvas.onauxclick=e=>e.preventDefault()
 canvas.onmousedown=e=>{
+ if(finished)return
  if(!id||!bag.hidden)return
  if(e.button===1){e.preventDefault();orbit=true;ads=firing=false;send();orbitYaw=yaw;orbitPitch=.18;if(!locked)capture();return}
  if(orbit||![0,2].includes(e.button))return
@@ -1053,11 +1061,72 @@ canvas.onmousedown=e=>{
  send('attack')
 }
 canvas.addEventListener('mousedown',()=>{enableEffects();startMusic()},{once:true})
+const war=document.querySelector('#war'),claim=document.querySelector('#claim'),results=document.querySelector('#results')
+const give=document.querySelector('#giveUp'),giveInfo=document.querySelector('#giveInfo')
+const training=villas.length===1
+let finished=false,confirmUntil=0,scoreKey=''
+give.textContent=training?'Завершить тренировку':'Сдаться'
+give.onclick=()=>{
+ if(performance.now()<confirmUntil){socket.send(JSON.stringify({surrender:true}));give.disabled=true;return}
+ confirmUntil=performance.now()+4000
+ giveInfo.textContent='Нажми ещё раз для подтверждения'
+ setTimeout(()=>{giveInfo.textContent=''},4000)
+}
+const reasons={left:'Отключение',defeat:'Боевой состав потерян',surrender:'Сдача',capture:'Вилла захвачена'}
+function syncRound(packet,me){
+ const {clans,result}=packet,mine=clans.find(c=>c.id===id)
+ const active=clans.filter(c=>!c.out).length
+ let focus=null
+ for(const [i,c] of clans.entries()){
+  const v=villas[i]
+  if(v.owner!==c.owner){
+   v.owner=c.owner
+   const owner=villas.find(o=>o.id===v.owner)
+   v.flag.material.color.set(owner?colors[owner.site]:0x777777)
+  }
+  v.ring.visible=!training&&!c.out
+  v.ring.material.color.set(c.blocked?0xff753d:c.id===id?0x71ebcc:gold)
+  if(!c.out&&(inZone(me,v)||c.id===id&&c.attacker))focus=c
+ }
+ if(mine.out||result){
+  if(!finished){
+   finished=true;document.exitPointerLock?.();free=true;keys.clear();ads=firing=orbit=false
+   bag.hidden=true;supply.close();menu.hidden=true;results.hidden=false
+   war.hidden=claim.hidden=hint.hidden=warning.hidden=aim.hidden=true
+  }
+  const key=JSON.stringify(clans.map(c=>[c.out,c.guards,c.by,!!c.offline]))+String(result?.winner)
+  if(key!==scoreKey){
+   scoreKey=key
+   results.querySelector('h2').textContent=training?'Тренировка окончена':result?.winner===id?'Победа':result?.winner===0?'Ничья':'Поражение'
+   results.querySelector('p').textContent=training?'До встречи в Санта-Лусии':(mine.out?reasons[mine.out]+(mine.by?' · Игрок №'+mine.by:'')+' · ':'')+(result?(result.winner?'Победил клан №'+result.winner:'Нет уцелевших кланов'):'В игре осталось кланов · '+active)
+   document.querySelector('#standings').replaceChildren(...clans.map(c=>{
+    const row=document.createElement('div'),detail=document.createElement('b')
+    row.textContent='Клан №'+c.id+(c.id===id?' · Вы':'')
+    detail.textContent=training?'Тренировка':c.out?reasons[c.out]:result?.winner===c.id?'Победитель':c.offline?'Нет связи':'Охрана · '+c.guards+'/2'
+    row.append(detail);return row
+   }))
+  }
+  document.querySelector('#returnInfo').textContent=result?'Возврат в лобби через '+packet.seconds+' с':'Результаты обновляются до конца матча'
+  return
+ }
+ war.hidden=false
+ war.textContent=training?'Тренировка · Tab — завершить':'Клан №'+id+'  ·  Охрана '+mine.guards+'/2  ·  В игре '+active
+ claim.hidden=training||!focus
+ if(!claim.hidden){
+  const progress=claim.querySelector('progress')
+  progress.max=captureTicks;progress.value=focus.progress
+  progress.style.display=focus.attacker?'block':'none'
+  claim.querySelector('span').textContent=focus.blocked?'Захват прерван · Круг оспаривается':focus.attacker?
+   (focus.id===id?'Ваша вилла под захватом':'Захват виллы №'+focus.id)+' · '+Math.ceil((captureTicks-focus.progress)/25)+' с':'Ваша зона защиты'
+ }
+}
 button.onclick=()=>location.reload()
 socket.onmessage=e=>{
  const packet=JSON.parse(e.data)
  const data=packet.players,me=data.find(p=>p.id===id)
  if(!me)return
+ syncRound(packet,me)
+ if(finished)return
  supplyData={me,at:station(me),stock:packet.stock,refill:packet.refill}
  if(supply.open)renderStock()
  racks.forEach(({rack,items},i)=>{
@@ -1154,7 +1223,7 @@ socket.onmessage=e=>{
  }
  }
  }
-socket.addEventListener('close',()=>{document.exitPointerLock?.();warning.hidden=true;menu.hidden=false;supply.close();hud.hidden=radar.hidden=bag.hidden=aim.hidden=true})
+socket.addEventListener('close',()=>{results.hidden=claim.hidden=war.hidden=true;document.exitPointerLock?.();warning.hidden=true;menu.hidden=false;supply.close();hud.hidden=radar.hidden=bag.hidden=aim.hidden=true})
 let last=0
 const ray=new T.Ray(),bounds=solids.map(([x,z,w,d,h,b=0])=>new T.Box3(new T.Vector3(x-w/2,b,z-d/2),new T.Vector3(x+w/2,h,z+d/2)))
 renderer.setAnimationLoop(t=>{

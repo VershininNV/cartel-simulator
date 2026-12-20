@@ -62,11 +62,25 @@ body:has(section:not([hidden])) :is(footer,#music){display:none}
 #stockGrid span{display:block;font:13px/1.5 Arial}
 #supply p{color:#ffdc91;line-height:1.45}
 @media(max-width:650px){#stockGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#war,#claim,#results{position:fixed;z-index:3;pointer-events:none;background:#132625ed;color:#fff4d6;border-radius:10px;padding:12px 16px}
+#war{right:3%;top:calc(4% + 50px);font-size:13px;text-align:right;line-height:1.55}
+#claim{bottom:29%;left:50%;transform:translateX(-50%);text-align:center;max-width:62vw}
+#claim progress{display:block;width:100%;margin-top:7px;accent-color:#ffc45a;height:9px}
+#results{inset:0;z-index:9;place-items:center;background:#0b1c20d9;backdrop-filter:blur(7px);border-radius:0;pointer-events:auto}
+#results:not([hidden]){display:grid}
+#results article{width:min(440px,85vw);animation:open .3s ease-out}
+#results h2{font-size:clamp(28px,5vw,54px);margin:12px 0}
+#results p{font-size:16px;line-height:1.5;color:#ffcf77}
+#standings div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #fff3}
+#standings{max-height:46vh;overflow:auto}
+#room .rules{font-size:13px;line-height:1.45;margin:12px 0;color:#e3ddc8}
+#bag #giveUp{color:#ffb199}
+@media(max-width:650px){#war{top:22%;font-size:11px;padding:6px}#claim{font-size:12px}}
 </style>
 <div id="voiceLine"></div>
 <div id="bag" hidden><article><header><h2>Инвентарь</h2><b id="stats"></b><button id="closeBag">Tab　×</button></header>
 <div id="nearby"></div><nav><button id="discard" aria-pressed="false">Выбросить предмет</button><span id="dropHelp">Выбери предмет, чтобы использовать</span></nav>
-<div id="slots"></div><small>КАМЕРА · V</small><nav id="modes"></nav>
+<div id="slots"></div><nav><button id="giveUp">Сдаться</button><span id="giveInfo"></span></nav><small>КАМЕРА · V</small><nav id="modes"></nav>
 <p style="color:#c6cebd;margin-bottom:0">Удерживай колёсико мыши, чтобы осмотреть персонажа.</p></article></div>
 <aside hidden>САНТА-ЛУСИЯ　·　<span></span></aside>
 <canvas hidden id="radar" width="360" height="360" aria-label="Миникарта. Север обозначен буквой N, игрок отмечен жёлтой стрелкой" style="position:fixed;left:3%;top:calc(4% + 50px);width:clamp(112px,16vw,180px);border-radius:50%;pointer-events:none;z-index:1"></canvas>
@@ -82,6 +96,9 @@ body:has(section:not([hidden])) :is(footer,#music){display:none}
 <p id="stockInfo"></p><nav><button id="carry">В рюкзак</button> <button id="ship">На свою виллу</button></nav>
 <div id="stockGrid"></div><div id="stockHelp"></div></dialog>
 <output hidden><kbd></kbd><div><small></small><b></b></div><i></i></output>
+<div id="war" hidden></div>
+<div id="claim" hidden><span></span><progress max="250"></progress></div>
+<div id="results" hidden><article><small>САНТА-ЛУСИЯ　 /　 ИТОГИ</small><h2></h2><p></p><div id="standings"></div><p id="returnInfo"></p></article></div>
 <section>
 <svg viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
 <circle cx="705" cy="320" r="127" fill="#ffdd91"/>
@@ -93,6 +110,6 @@ body:has(section:not([hidden])) :is(footer,#music){display:none}
 <path fill="#182c2c" opacity=".35" d="M0 0H1200V720H0Z"/>
 </svg>
 <div><small>САНТА-ЛУСИЯ　 /　 ЛОББИ</small><h1>Симулятор <br>картеля</h1></div>
-<div id="room"><header>Игроки <span id="count">0 / 10</span></header><div id="roster"></div><p id="status" role="status">Подключение…</p><button disabled>Готов</button></div></section>
+<div id="room"><header>Игроки <span id="count">0 / 10</span></header><div id="roster"></div><div class="rules">Удерживай круг во дворе соперника 10 секунд или победи лидера и обоих охранников. Побеждает последний клан. Один игрок — тренировка.</div><p id="status" role="status">Подключение…</p><button disabled>Готов</button></div></section>
 <button id="music" style="position:fixed;right:3%;top:4%;z-index:3;font-size:14px;padding:12px;background:#152222de;color:#ffdc91" aria-pressed="true">♫ Музыка вкл.</button>
 <script type="module" src="/lobby.mjs"></script></html>

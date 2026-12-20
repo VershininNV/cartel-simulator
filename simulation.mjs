@@ -1,4 +1,4 @@
-import {stockLimit,station,villas,edge,elevation,houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
+import {captureTicks,inZone,stockLimit,station,villas,edge,elevation,houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
 import {Box3,Vector3,Ray} from 'three'
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function spawn(id){
@@ -84,6 +84,56 @@ function walk(n,x,z,speed){
 export function createWorld(players){
  obstacles=buildObstacles()
  const homes=villas.map(household)
+ const competitive=homes.length>1
+ const clans=new Map(homes.map(h=>[h.v.id,{id:h.v.id,owner:h.v.id,out:'',by:0,guards:2,attacker:0,progress:0,blocked:false,offline:0}]))
+ let result=null
+ function eliminate(c,reason,by=0){
+  if(c.out)return
+  c.out=reason;c.by=by;c.attacker=c.progress=c.guards=0;c.blocked=false
+  const p=players.get(c.id)
+  if(p){
+   if(!p.dead)release(p)
+   p.hp=0;p.dead=1;p.time=p.use=p.reload=0
+  }
+  for(const h of homes){
+   const territory=clans.get(h.v.id)
+   if(territory.owner!==c.id)continue
+   h.v.owner=territory.owner=by
+   h.alert=false
+   for(const n of h.people)if(n.guard){n.dead=-1;n.state=5}
+  }
+ }
+ function surrender(id){
+  const c=clans.get(id)
+  if(c&&!result&&!c.out)eliminate(c,'surrender')
+ }
+ function resolve(){
+  const claims=[]
+  for(const h of homes){
+   const c=clans.get(h.v.id),p=players.get(c.id)
+   if(c.out)continue
+   c.offline=p?0:c.offline+1
+   c.guards=h.people.filter(n=>n.guard&&!n.dead).length
+   if(c.offline>=750){eliminate(c,'left');continue}
+   if(!competitive)continue
+   if(p?.dead&&!c.guards){eliminate(c,'defeat');continue}
+   const inside=[...players.values()].filter(q=>inZone(q,h.v)&&!clans.get(q.id)?.out)
+   c.blocked=inside.length>1
+   const leader=inside.length===1&&inside[0].id!==c.id?inside[0].id:0
+   if(leader!==c.attacker)c.progress=0
+   c.attacker=leader
+   if(leader&&++c.progress>=captureTicks)claims.push([c,leader])
+  }
+  // Apply simultaneous captures together, including mutual defeats.
+  const lost=new Set(claims.map(([c])=>c.id))
+  for(const [c,leader] of claims){
+   eliminate(c,'capture',lost.has(leader)?0:leader)
+   c.by=leader
+  }
+  const active=[...clans.values()].filter(c=>!c.out)
+  if(homes.length&&(competitive?active.length===0||active.length===1&&players.has(active[0].id):!active.length))
+   result={winner:active[0]?.id||0,training:!competitive}
+ }
  const guards=homes.flatMap(h=>h.people.filter(n=>n.guard))
  const stock=Object.fromEntries([0,...villas.map(v=>v.id)].map(k=>[k,[...stockLimit]]))
  let refill=500
@@ -157,6 +207,8 @@ export function createWorld(players){
  const loot=houses.map(()=>0),ammo=houses.map(()=>0),medical=houses.map(()=>0),events=[]
  const objects=Array.from({length:18},(_,i)=>({x:(i%6-2.5)*1.5,z:i<12?-4-i*1.35:3+(i-12)*3,a:i*2.4,dead:0,vx:0,vz:0}))
  function tick(p,input){
+ if(clans.get(p.id)?.out){p.dead=1;p.hp=0;return}
+ if(result)return
  if(p.dead){if(!--p.dead)Object.assign(p,spawn(p.id));return}
  if(p.delay)p.delay--
  if(p.gesture)p.gesture--
@@ -229,7 +281,7 @@ export function createWorld(players){
  const gun=p.w>=3
  if(gun){if(!p.mag)return;p.mag--;p.bag[p.w]=p.mag}
  p.delay=(gun?(p.w===4?3:p.w===5?4:9):12)+(p.arm?7:0)
- const targets=[...players.values(),...objects.slice(0,12),...guards.filter(n=>dist(n,p)<46)]
+ const targets=[...players.values(),...objects.slice(0,12),...guards.filter(n=>Math.floor(-n.id/10)!==p.id&&dist(n,p)<46)]
  let range=p.w?2.45:1.55,target,zone=2,side=1
  if(gun)({range,target,zone,side}=trace(p,a,pitch,targets))
  else for(const q of targets){
@@ -247,7 +299,7 @@ export function createWorld(players){
  }
  if(target?.guard){
   target.hp-=Math.round([15,40,55,34,65,41][p.w]*(zone===1?1.8:1))
-  if(target.hp<=0)target.dead=750
+  if(target.hp<=0)target.dead=competitive?-1:750
  }else if(target?.id){
  target.hp=Math.max(0,target.hp-Math.round([15,40,55,34,65,41][p.w]*({1:1.8,2:1,4:.65,8:.7}[zone])))
  target.wounds|=zone
@@ -270,7 +322,7 @@ export function createWorld(players){
   for(const n of people){
    if(n.dead){
     n.state=5
-    if(!--n.dead){n.hp=80;n.state=0;n.cool=0}
+    if(n.dead>0&&!--n.dead){n.hp=80;n.state=0;n.cool=0}
     continue
    }
    if(n.cool)n.cool--
@@ -320,16 +372,18 @@ export function createWorld(players){
   }
  }
  function update(){
+ if(result)return
  if(!--refill){stock[0]=[...stockLimit];refill=500}
  for(const home of homes){
   const {v}=home
   const intruders=[...players.values()].filter(p=>{
    const dx=Math.abs(p.x-v.x),dz=Math.abs(p.z-v.z)
-   return p.id!==v.id&&!p.dead&&(v.angle%Math.PI?dx<11&&dz<13:dx<13&&dz<11)
+   return !clans.get(v.id).out&&p.id!==v.id&&!p.dead&&(v.angle%Math.PI?dx<11&&dz<13:dx<13&&dz<11)
   })
   home.alert=!!intruders.length
   residents(home,intruders)
  }
+ resolve()
  for(const [id,d] of drops)if(!--d.ttl)drops.delete(id)
  loot.forEach((v,i)=>{if(v)loot[i]--})
  ammo.forEach((v,i)=>{if(v)ammo[i]--})
@@ -355,7 +409,7 @@ export function createWorld(players){
  })
  }
  function snapshot(){
- return {stock,refill,homes:homes.map(h=>[h.alert,h.people.map(n=>[Math.round(n.x*100),Math.round(n.z*100),Math.round(n.a*100),n.state])]),players:[...players.values()],drops:Array.from(drops.values(),entry=>entry.data),loot:loot.map(Boolean),ammo:ammo.map(Boolean),medical:medical.map(Boolean),objects:objects.map(o=>[+o.x.toFixed(2),+o.z.toFixed(2),+o.a.toFixed(2),o.dead]),events:events.splice(0)}
+ return {clans:[...clans.values()].map(c=>({...c})),result,stock,refill,homes:homes.map(h=>[h.alert,h.people.map(n=>[Math.round(n.x*100),Math.round(n.z*100),Math.round(n.a*100),n.state])]),players:[...players.values()],drops:Array.from(drops.values(),entry=>entry.data),loot:loot.map(Boolean),ammo:ammo.map(Boolean),medical:medical.map(Boolean),objects:objects.map(o=>[+o.x.toFixed(2),+o.z.toFixed(2),+o.a.toFixed(2),o.dead]),events:events.splice(0)}
  }
- return {tick,update,snapshot,objects}
+ return {tick,update,snapshot,objects,surrender}
 }

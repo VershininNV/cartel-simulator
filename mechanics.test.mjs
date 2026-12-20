@@ -287,3 +287,69 @@ console.log('OK: town elevation, four roads, outer limits, slopes and landing')
  configure([])
  console.log('OK: 10 armories, equipment, ownership, ammo cap, contested delivery and city refill')
 }
+{
+ const {configure,villas,station}=await import('./world.mjs')
+ function match(ids){
+  configure(ids)
+  const roster=new Map(ids.map(i=>[i,spawn(i)])),sim=createWorld(roster)
+  const advance=n=>{for(let i=0;i<n;i++)sim.update();return sim.snapshot()}
+  return {sim,roster,advance}
+ }
+ const {sim,roster,advance}=match([1,2,3])
+ const a=roster.get(1),b=roster.get(2)
+ const place=(p,u,l)=>{[p.x,p.z]=villas[0].point(u,l)}
+ function removeGuards(){
+  for(const [u,l] of [[-8,8],[4,1]]){
+   place(b,u,l+1)
+   Object.assign(b,{w:5,mag:20})
+   for(let i=0;i<2;i++){
+    b.delay=0;sim.tick(b,{a:Math.PI,pitch:.1,f:true})
+   }
+  }
+ }
+ removeGuards()
+ assert.equal(advance(1).clans[0].guards,0)
+ place(b,0,6.6)
+ assert.equal(advance(125).clans[0].progress,125)
+ place(a,1,6.6)
+ assert.equal(advance(1).clans[0].progress,0)
+ place(a,0,-4)
+ assert.equal(advance(249).clans[0].out,'')
+ const captured=advance(1)
+ assert.equal(captured.clans[0].owner,2)
+ assert.equal(captured.clans[0].out,'capture')
+ assert.equal(captured.result,null)
+ place(b,-8.5,2.5)
+ assert.equal(station(b),1)
+ sim.tick(b,{cmd:26});assert.equal(b.med[1],1)
+ for(let i=0;i<90;i++)sim.tick(a,{})
+ assert.ok(a.dead)
+ sim.surrender(3)
+ assert.equal(advance(1).result.winner,2)
+ const next=match([1,2])
+ const victim=next.roster.get(1)
+ victim.dead=1;next.sim.tick(victim,{})
+ assert.equal(victim.hp,100)
+ const attacker=next.roster.get(2)
+ for(const [u,l] of [[-8,8],[4,1],[0,-4]]){
+  place(attacker,u,l+1)
+  Object.assign(attacker,{w:5,mag:20})
+  for(let i=0;i<2;i++){attacker.delay=0;next.sim.tick(attacker,{a:Math.PI,pitch:.1,f:true})}
+ }
+ const defeated=next.advance(1)
+ assert.equal(defeated.clans[0].out,'defeat')
+ assert.equal(defeated.result.winner,2)
+ const lost=match([1,2])
+ lost.roster.delete(2)
+ assert.equal(lost.advance(749).result,null)
+ assert.equal(lost.advance(1).result.winner,1)
+ const tie=match([1,2])
+ tie.sim.surrender(1);tie.sim.surrender(2)
+ assert.equal(tie.advance(1).result.winner,0)
+ const solo=match([1])
+ assert.equal(solo.advance(1).result,null)
+ solo.sim.surrender(1)
+ assert.ok(solo.advance(1).result.training)
+ configure([])
+ console.log('OK: contested capture, armory transfer, combat defeat, victory, timeout, draw and training')
+}

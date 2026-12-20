@@ -16,7 +16,7 @@ const server=http.createServer(async(req,res)=>{
 const sockets=new WebSocketServer({server,maxPayload:512})
 const players=new Map()
 const members=new Map()
-let world=null,deadline=0
+let world=null,deadline=0,returnAt=0
 function lobby(){
  const roster=Array.from(members.values(),m=>({id:m.id,ready:m.ready}))
  deadline=roster.length&&roster.every(m=>m.ready)?Date.now()+30000:0
@@ -64,6 +64,7 @@ sockets.on('connection',(s,req)=>{
   if(typeof packet.ready==='boolean'&&packet.ready!==m.ready){m.ready=packet.ready;lobby()}
   return
  }
+ if(packet.surrender===true){world.surrender(id);return}
  const p=m.player
  const {x,z,a=p.a,pitch=0,c,j,e,f,r,cmd,hold,take,slot}=packet
  if(![x,z,a,pitch].every(Number.isFinite)||Math.abs(pitch)>1.5)return
@@ -72,9 +73,10 @@ sockets.on('connection',(s,req)=>{
  }catch{}
  })
  s.on('close',()=>{
+  if(members.get(id)!==m)return
   m.socket=null;players.delete(id)
   if(!world){members.delete(id);lobby()}
-  else if(!players.size){members.clear();world=null;configure([])}
+  else if(!players.size){members.clear();world=null;returnAt=0;configure([])}
  })
  s.step=()=>{
  world.tick(m.player,Date.now()-last>1000?{}:input)
@@ -89,10 +91,21 @@ setInterval(()=>{
   if(!deadline||Date.now()<deadline||[...members.values()].some(m=>m.socket.readyState!==1))return
   begin()
  }
+ if(returnAt&&Date.now()>=returnAt){
+  const previous=[...members.values()]
+  members.clear();players.clear();world=null;returnAt=0;configure([])
+  for(const m of previous)m.socket?.close(4011,'New round')
+  return
+ }
  for(const s of sockets.clients)if(s.readyState===1)s.step?.()
  if(!players.size)return
  world.update()
- const state=JSON.stringify(world.snapshot())
+ const packet=world.snapshot()
+ if(packet.result){
+  if(!returnAt)returnAt=Date.now()+8000
+  packet.seconds=Math.ceil((returnAt-Date.now())/1000)
+ }
+ const state=JSON.stringify(packet)
  for(const s of sockets.clients)if(s.readyState===1&&s.bufferedAmount<16384)s.send(state)
 },40)
 setInterval(()=>{for(const s of sockets.clients){

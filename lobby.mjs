@@ -45,6 +45,7 @@ socket.onmessage=async e=>{
  timer()
 }
 socket.onclose=e=>{
+ if(e.code===4011){sessionStorage.removeItem('seat');location.reload();return}
  clearInterval(clock)
  status.textContent=({4001:'Лобби заполнено',4002:'Матч уже идёт. Дождитесь окончания партии.',4010:'Ошибка загрузки карты'})[e.code]||'Связь прервана'
  button.disabled=false;button.textContent='Подключиться снова';button.onclick=()=>location.reload()

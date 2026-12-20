@@ -28,11 +28,16 @@ export function pickup(p,loot,ammo,medical=[]){
 export const names=['Кулаки','Нож «Звезда»','Мачете','Револьвер','АКСУ','Золотой АК']
 export const stockLimit=[0,1,1,1,1,1,3,4,72]
 export const depot=[7,6]
+export const captureRadius=2.8,captureTicks=250
+export function inZone(p,v){
+ const [x,z]=v.point(0,6.6)
+ return !p.dead&&p.y<1.6&&Math.hypot(p.x-x,p.z-z)<=captureRadius
+}
 export function station(p){
  if(p.dead||p.y>1.3)return null
  if(Math.hypot(p.x-depot[0],p.z-depot[1])<2.25)return 0
- const v=villas.find(v=>v.id===p.id)
- if(v&&inArmory(p,v))return v.id
+ const v=villas.find(v=>(v.owner??v.id)===p.id&&inArmory(p,v))
+ if(v)return v.id
  return null
 }
 function inArmory(p,v){
@@ -97,7 +102,7 @@ export function configure(ids){
    parts.push([a,c,W,D,h,kind,b])
    if(solid)solids.push([a,c,W,D,h+b,b])
   }
-  villas.push({id,x,z,site,point,angle,parts})
+  villas.push({id,owner:id,x,z,site,point,angle,parts})
   add(0,-11,26,.36,2.2,'wall')
   for(const s of [-1,1]){
    add(s*13,0,.36,22,2.2,'wall')

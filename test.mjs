@@ -11,7 +11,7 @@ for(let n=1;n<=10;n++){
 }
 configure([])
 const url='ws://127.0.0.1:'+(process.env.PORT||3000)
-const timeout=setTimeout(()=>process.exit(1),45000)
+const timeout=setTimeout(()=>process.exit(1),55000)
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 async function until(fn){
  while(!fn())await sleep(15)
@@ -24,6 +24,7 @@ async function join(token=''){
   if(msg.roster)c.room=msg
   if(msg.start)c.match=msg
   if(msg.players)c.state=msg.players
+  if(msg.result)c.result=msg.result
  })
  await until(()=>c.hello)
  return c
@@ -65,8 +66,12 @@ const back=await join(a.hello.token)
 await until(()=>back.state)
 assert.equal(back.hello.id,1)
 assert.ok(back.state.find(p=>p.id===1).x>x)
-back.close();b.close()
-await Promise.all([once(back,'close'),once(b,'close')])
+back.send(JSON.stringify({surrender:true}))
+await until(()=>back.result&&b.result)
+assert.equal(back.result.winner,2)
+assert.deepEqual(back.result,b.result)
+const codes=await Promise.all([once(back,'close'),once(b,'close')])
+assert.deepEqual(codes.map(([code])=>code),[4011,4011])
 const fresh=await join()
 await until(()=>fresh.room)
 assert.equal(fresh.room.deadline,0)
