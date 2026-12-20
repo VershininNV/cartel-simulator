@@ -1,5 +1,5 @@
 import * as T from './three.module.js'
-import {houses} from './world.mjs'
+import {houses,solids,gear,names,indoors,eye,cacti} from './world.mjs'
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.1,220)
 scene.background=new T.Color(0x97d6de)
 scene.fog=new T.FogExp2(0xffddb4,.013)
@@ -65,7 +65,7 @@ houses.forEach(([x,z],i)=>{
  b(wood,side*2.35,2,-3.04,1.75,1.6,.14)
  for(let j=-3;j<=3;j++)b(accent,side*2.35,2+j*.2,-3.14,1.6,.14,.08)
  }
- b(gold,.49,1.13,3.12,.09,.19,.09)
+ for(const side of [-1,1])b(wood,side*1.04,1.36,3,.12,2.72,.34)
  for(let j=0;j<3;j++){
  const u=1.65+j%2*.85,y=.4+Math.floor(j/2)*.79
  b(0xa8592c,u,y,4.85,.78,.78,.78)
@@ -76,10 +76,44 @@ houses.forEach(([x,z],i)=>{
  b(0xb96537,-2.14,.28,4.95,.85,.56,.85)
  part(null,j%2?0x44784c:0x79a456,x-2.14,.82,z+4.95,.21,1,.32,cone,.73,j*.9)
  }
- b(facade,0,2,0,8,4,6);b(roof,0,.32,0,8.05,.64,6.05)
+ b(facade,0,2,-2.9,8,4,.2)
+ b(facade,0,3.42,2.9,2.1,1.16,.2)
+ b(wood,0,2.8,3,2.28,.19,.35)
+ for(const side of [-1,1]){
+ b(facade,side*3.9,2,0,.2,4,6)
+ b(facade,side*2.52,2,2.9,2.96,4,.2)
+ b(roof,side*2.52,.32,2.91,2.96,.64,.22)
+ b(roof,side*3.92,.32,0,.2,.64,6)
+ }
+ for(let j=0;j<20;j++)b(j%2?0xa5613c:0xb97846,j*.39-3.705,.025,0,.388,.04,5.8)
+ b(accent,0,.055,.4,3.9,.02,2.5)
+ for(const s of [-1,1]){
+ b(cream,0,.07,.4+s*1.06,3.8,.01,.09)
+ b(wood,s*1.12,.46,-1.6,.16,.9,.65)
+ for(const v of [-1.4,1.4])b(wood,s*3.28,1,v,.86,2,.1)
+ for(let k=0;k<3;k++){
+ b(wood,s*3.28,.22+k*.77,0,.98,.12,2.9)
+ for(let j=0;j<5;j++){
+ const y=.28+k*.77,v=j*.51-1
+ if([0,4,5].includes(i)){
+ const color=[teal,cream,roof][(j+i+k)%3]
+ part(null,color,x+s*3.26,y+.19,z+v,.23,.38,.23,tube)
+ part(null,color,x+s*3.26,y+.44,z+v,.1,.15,.1,tube)
+ }else if(i===2)part(null,ink,x+s*3.26,y+.24,z+v,.49,.26,.49,tube,1.57)
+ else b([cream,accent,0xb36a40][(i+j+k)%3],s*3.26,y+.2,v,.67,.4,.45)
+ }
+ }
+ }
+ b(wood,0,.87,-1.6,2.7,.14,.8)
+ b(cream,0,.958,-1.6,2.45,.025,.66)
+ b(wood,0,2.28,-2.75,2.5,1.15,.09)
+ b(accent,0,2.28,-2.68,2.3,.96,.08)
+ for(let j=-2;j<=2;j++)b(gold,j*.35,2.28,-2.62,.16,.66-Math.abs(j)*.19,.06)
+ b(ink,0,3.6,0,.045,.63,.045)
+ part(null,gold,x,3.22,z,.79,.24,.79,tube)
+ b(cream,0,3.04,0,.28,.2,.28)
  b(roof,0,4,0,8.6,.24,6.6)
  for(let j=-4;j<=4;j+=.4)b(0xd76b40,j,4.14,0,.14,.12,6.6)
- b(wood,0,1.26,3,1.5,2.52,.14)
  for(const u of [-2.5,2.5]){
  b(teal,u,1.95,3,1.8,1.6,.16);b(0x25363b,u,1.95,3.1,1.25,1.32,.08)
  for(let j=-.5;j<=.5;j+=.25)b(wood,u+j,1.95,3.17,.045,1.34,.04)
@@ -93,8 +127,8 @@ for(let i=0;i<78;i++){
  part(null,[0xaa5441,0xc96a43,0x974737][i%3],Math.sin(a)*r,h*.27,Math.cos(a)*r,24,h,24,stone,rand()*.45,a)
 }
 for(let i=0;i<1900;i++){
- const x=rand()*112-56,z=rand()*112-56,s=.55+rand()
- if(Math.min(Math.abs(x),Math.abs(z))<4.2)continue
+ const [x,z,s]=cacti[i]||[rand()*112-56,rand()*112-56,.55+rand()]
+ if(Math.min(Math.abs(x),Math.abs(z))<4.2||houses.some(([u,v])=>Math.abs(x-u)<5&&Math.abs(z-v)<5.6))continue
  if(i<110){
  const green=i%2?0x397252:0x53804b
  part(null,green,x,1.6*s,z,.6*s,3.2*s,.6*s,tube)
@@ -125,7 +159,7 @@ for(const z of [-6,7,-24,25]){
 }
 for(let i=0;i<130;i++){
  const x=rand()*96-48,z=rand()*96-48
- if(Math.min(Math.abs(x),Math.abs(z))<4.4)continue
+ if(Math.min(Math.abs(x),Math.abs(z))<4.4||houses.some(([u,v])=>Math.abs(x-u)<5&&Math.abs(z-v)<5.6))continue
  for(let j=0;j<11;j++){
  const a=j*2.4,r=j%2?.28:.15
  part(null,[0x417560,0x689455,0x789649][j%3],x+r*Math.cos(a),.31,z-r*Math.sin(a),.24,.95,.28,cone,-r*4,a)
@@ -254,63 +288,195 @@ function startMusic(){
  schedule();setInterval(schedule,90)
 }
 const menu=document.querySelector('section'),button=document.querySelector('section button'),hud=document.querySelector('aside')
-let socket,id,yaw=0,pitch=.38,keys=new Set()
-function send(){
+const aim=document.querySelector('#aim'),hint=document.querySelector('output'),canvas=renderer.domElement
+function weapon(w){
+ const g=new T.Group()
+ if(!w)return g
+ const gun=w>=3,len=[0,.42,.8,.42,1.05][w]
+ part(g,wood,0,-.09,0,.118,.28,.13,box,.1)
+ part(g,gun?0x343b40:0xced4cc,0,.058,len/2,.095,.135,len)
+ part(g,gold,0,.05,.07,.124,.2,.04)
+ if(w===4){
+ part(g,wood,0,.042,-.25,.126,.19,.46)
+ part(g,ink,0,-.06,.28,.095,.27,.15)
+ }
+ return g
+}
+const pickups=houses.map(([x,z],i)=>{
+ const g=weapon(gear[i]);scene.add(g);g.position.set(x,1.32,z-1.6);return g
+})
+const fauna=Array.from({length:18},(_,i)=>{
+ const g=new T.Group();scene.add(g);g.visible=false
+ if(i<12){
+ const c=[0xfff4da,0xc45e2a,0xe9b46b][i%3]
+ part(g,c,0,.35,0,.59,.56,.78,stone)
+ part(g,c,0,.62,.24,.31,.38,.31)
+ part(g,0xe53422,0,.86,.24,.09,.16,.28)
+ part(g,gold,0,.61,.45,.17,.1,.18)
+ part(g,ink,0,.54,-.35,.27,.47,.14,box,.23)
+ for(const s of [-1,1]){
+ part(g,ink,s*.16,.69,.3,.045,.065,.063)
+ part(g,cream,s*.235,.38,0,.14,.29,.45,stone)
+ part(g,gold,s*.12,.12,0,.05,.24,.06)
+ }
+ }else{
+ for(let k=0;k<16;k++){
+ const twig=part(g,k%2?0xa35e2c:0xc78740,0,0,0,.055,.92,.05,box,k*2.4,k)
+ twig.rotation.x=k*.65
+ }
+ part(g,wood,0,0,0,.52,.52,.52,stone)
+ }
+ return g
+})
+const firstWeapon=new T.Group();camera.add(firstWeapon);scene.add(camera)
+firstWeapon.position.set(.31,-.28,-.61);firstWeapon.rotation.y=Math.PI
+let socket,id,yaw=0,pitch=.18,keys=new Set(),free=false,locked=false,dirty=false,hitUntil=0
+function send(action){
  if(socket?.readyState!==1||!id)return
  const down=(a,b)=>Number(keys.has(a)||keys.has(b))
  const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),z=down('KeyS','ArrowDown')-down('KeyW','ArrowUp')
  const c=Math.cos(yaw),s=Math.sin(yaw)
- socket.send(JSON.stringify({x:x*c+z*s,z:z*c-x*s}))
+ socket.send(JSON.stringify({x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',f:action==='attack'}))
+ dirty=false
 }
-setInterval(send,200)
-onkeydown=e=>{if(!e.repeat){keys.add(e.code);send()}}
+setInterval(()=>send(),200)
+onkeydown=e=>{
+ if(!id||e.repeat)return
+ if(e.code==='KeyM'){music.click();return}
+ if(e.code==='Escape'){free=true;return}
+ if(e.code==='Space')e.preventDefault()
+ keys.add(e.code);send(e.code)
+}
 onkeyup=e=>{keys.delete(e.code);send()}
 onblur=()=>{keys.clear();send()}
-renderer.domElement.onpointermove=e=>{
- if(!e.buttons||!id)return
- yaw-=e.movementX*.006;pitch=T.MathUtils.clamp(pitch+e.movementY*.005,.08,1.26)
- send()
+function capture(){
+ free=false
+ try{canvas.requestPointerLock?.()?.catch(()=>{})}catch{}
+}
+document.onpointerlockchange=()=>{
+ if(locked&&!document.pointerLockElement)free=true
+ locked=document.pointerLockElement===canvas
+}
+document.onmousemove=e=>{
+ if(!id||free||(!locked&&e.target!==canvas))return
+ yaw-=e.movementX*.0035;pitch=T.MathUtils.clamp(pitch+e.movementY*.0035,-1.15,1.33)
+ dirty=true
+}
+canvas.onmousedown=e=>{
+ if(!id||e.button!==0)return
+ if(free){capture();return}
+ if(!locked)capture()
+ send('attack')
 }
 button.disabled=false;button.textContent='Войти на карту  →'
 button.onclick=()=>{
- startMusic()
+ startMusic();capture()
  button.disabled=true;button.textContent='Подключение…'
  socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)
  socket.onmessage=e=>{
- const data=JSON.parse(e.data)
- if(data.id){id=data.id;return}
- menu.hidden=true;hud.hidden=false
- hud.querySelector('span').textContent=data.length+' / 10　·　Вы №'+id
- for(const p of data)(actors.get(p.id)||actor(p)).target=p
- for(const [key,g] of actors)if(!data.some(p=>p.id===key)){scene.remove(g);actors.delete(key)}
+ const packet=JSON.parse(e.data)
+ if(packet.id){id=packet.id;return}
+ const data=packet.players,me=data.find(p=>p.id===id)
+ if(!me)return
+ menu.hidden=true;hud.hidden=false;aim.hidden=false
+ hud.querySelector('span').textContent=data.length+' / 10　·　♥ '+me.hp+'　·　'+names[me.w]
+ let prompt=''
+ pickups.forEach((g,i)=>{
+ g.visible=!packet.loot[i]
+ if(g.visible&&Math.hypot(me.x-g.position.x,me.z-g.position.z)<2)prompt='E  ·  '+names[gear[i]]
+ })
+ hint.textContent=me.dead?'Возрождение через '+Math.ceil(me.dead/25):free?'Кликните для возврата в игру':prompt
+ packet.objects.forEach((o,i)=>{
+ const g=fauna[i];g.visible=!!o
+ if(!o){g.dest=null;return}
+ if(!g.dest)g.position.set(o[0],i<12?0:.45,o[1])
+ g.dest=o
+ })
+ for(const p of data){
+ const g=actors.get(p.id)||actor(p)
+ if(g.w!==p.w){
+ g.w=p.w
+ if(g.item)g.remove(g.item)
+ g.item=weapon(p.w);g.item.position.set(-.42,1.22,.65);g.add(g.item)
+ if(p.id===id){
+ firstWeapon.clear();firstWeapon.add(weapon(p.w))
+ part(firstWeapon,0xb96e47,0,-.12,-.025,.16,.17,.22)
+ part(firstWeapon,wood,0,-.16,-.16,.17,.18,.065)
  }
- socket.onclose=e=>{
- id=null;keys.clear();menu.hidden=false;hud.hidden=true
+ }
+ g.target=p
+ }
+ for(const [key,g] of actors)if(!data.some(p=>p.id===key)){scene.remove(g);actors.delete(key)}
+ for(const [who,gun,hit,range,angle] of packet.events){
+ const g=actors.get(who)
+ if(!g)continue
+ g.attack=performance.now()+220
+ if(who===id&&hit)hitUntil=g.attack
+ if(gun){
+ const p=g.target,beam=part(scene,0xffcb53,p.x+Math.sin(p.a)*range/2,eye(p)-Math.tan(angle)*range/2,p.z+Math.cos(p.a)*range/2,.024,.024,range/Math.cos(angle))
+ beam.rotation.set(angle,p.a,0,'YXZ')
+ setTimeout(()=>scene.remove(beam),85)
+ }
+ }
+ }
+ socket.onclose=()=>{
+ document.exitPointerLock?.()
+ id=null;keys.clear();menu.hidden=false;hud.hidden=aim.hidden=true;hint.textContent=''
  for(const g of actors.values())scene.remove(g)
- actors.clear();button.disabled=false
+ actors.clear();firstWeapon.visible=false;button.disabled=false
  button.textContent=e.code===4001?'Карта заполнена · Повторить':'Подключиться снова'
  }
 }
 let last=0
-const ray=new T.Ray(),bounds=houses.map(([x,z])=>new T.Box3(new T.Vector3(x-4.35,0,z-3.35),new T.Vector3(x+4.35,4.4,z+3.35)))
+const ray=new T.Ray(),bounds=solids.map(([x,z,w,d,h])=>new T.Box3(new T.Vector3(x-w/2,0,z-d/2),new T.Vector3(x+w/2,h,z+d/2)))
 renderer.setAnimationLoop(t=>{
  const blend=1-Math.exp(-18*(t-last)/1000);last=t
+ if(dirty)send()
+ aim.style.color=t<hitUntil?'#ff5429':'white'
+ aim.textContent=t<hitUntil?'×':'+'
+ pickups.forEach(g=>g.rotation.y=t*.0018)
+ fauna.forEach((g,i)=>{
+ if(!g.dest)return
+ const [x,z,a]=g.dest,dx=x-g.position.x,dz=z-g.position.z
+ g.position.x+=dx*blend;g.position.z+=dz*blend
+ if(i<12){g.rotation.y=a;g.position.y=.045*Math.abs(Math.sin(t*.012+i))}
+ else{g.rotation.z-=dx*blend*2;g.rotation.x+=dz*blend*2;g.position.y=.45+.075*Math.sin(t*.009+i)}
+ })
  for(const g of actors.values()){
  const p=g.target,dx=p.x-g.position.x,dz=p.z-g.position.z
- g.position.x+=dx*blend;g.position.z+=dz*blend;g.rotation.y=p.a
+ g.visible=!p.dead
+ g.position.x+=dx*blend;g.position.z+=dz*blend;g.rotation.y=p.id===id?yaw+Math.PI:p.a
+ g.position.y+=(p.y-g.position.y)*blend
+ g.scale.y=p.c?.68:1
  const swing=Math.min(.65,Math.hypot(dx,dz)*2)*Math.sin(t*.015)
  g.limbs.forEach((l,i)=>l.rotation.x=(i===0||i===3?1:-1)*swing)
+ if(p.w||g.attack>t)g.limbs[1].rotation.x=-1.42
+ g.item.rotation.x=g.attack>t?-.48:0
  }
  const me=actors.get(id)
  if(me){
- ray.origin.copy(me.position);ray.origin.y=1.48
+ const p=me.target
+ ray.origin.copy(me.position);ray.origin.y+=eye(p)-p.y
  ray.direction.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch))
- let distance=6
+ let distance=indoors(p)||p.w>=3?0:4.7
+ if(distance){
+ const shoulder=ray.origin.clone().add(new T.Vector3(.82*Math.cos(yaw),.15,-.82*Math.sin(yaw)))
+ if(bounds.some(b=>b.distanceToPoint(shoulder)<.22))distance=0
+ else ray.origin.copy(shoulder)
+ }
+ if(ray.direction.y<0)distance=Math.min(distance,(ray.origin.y-.25)/-ray.direction.y)
  for(const b of bounds){
  const hit=ray.intersectBox(b,new T.Vector3())
- if(hit)distance=Math.min(distance,Math.max(.15,hit.distanceTo(ray.origin)-.18))
+ if(hit)distance=Math.min(distance,Math.max(0,hit.distanceTo(ray.origin)-.18))
  }
- ray.at(distance,camera.position);camera.lookAt(ray.origin)
+ if(distance<1.4){distance=0;ray.origin.copy(me.position);ray.origin.y+=eye(p)-p.y}
+ me.visible=!!distance&&!p.dead
+ firstWeapon.visible=!distance&&!p.dead
+ const strike=Math.max(0,((me.attack||0)-t)/220)
+ firstWeapon.rotation.x=strike*(p.w>=3?.22:1.04)
+ firstWeapon.position.z=-.61-(p.w<3?.28:0)*strike
+ ray.at(distance,camera.position)
+ camera.rotation.set(-pitch,yaw,0,'YXZ')
  }else{
  camera.position.set(6+Math.sin(t*.00015)*4,5,14);camera.lookAt(-3,1,-9)
  }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {WebSocket} from 'ws'
 import {once} from 'node:events'
-const open=()=>new WebSocket('ws://127.0.0.1:3000')
+const open=()=>new WebSocket('ws://127.0.0.1:'+(process.env.PORT||3000))
 const timeout=setTimeout(()=>process.exit(1),6000)
 const clients=[]
 for(let i=1;i<=10;i++){
@@ -11,7 +11,7 @@ for(let i=1;i<=10;i++){
 assert.equal((await once(open(),'close'))[0],4001)
 clients[0].send(JSON.stringify({x:1,z:0}))
 await new Promise(r=>setTimeout(r,350))
-const state=JSON.parse((await once(clients[1],'message'))[0])
+const state=JSON.parse((await once(clients[1],'message'))[0]).players
 assert.equal(state.length,10)
 assert.ok(state[0].x>-3.2)
 clients[0].close()
