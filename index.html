@@ -76,6 +76,15 @@ body:has(section:not([hidden])) :is(footer,#music){display:none}
 #room .rules{font-size:13px;line-height:1.45;margin:12px 0;color:#e3ddc8}
 #bag #giveUp{color:#ffb199}
 @media(max-width:650px){#war{top:22%;font-size:11px;padding:6px}#claim{font-size:12px}}
+#watch{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:4}
+#watch header,#watch nav,#watch .tag{position:absolute;background:#112424ee;color:#fff4d6;border-radius:8px;padding:10px 15px}
+#watch header{top:3%;left:3%;font-size:15px}
+#watch nav{bottom:3%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px}
+#watch .tag{left:0;top:0;padding:5px 8px;font-size:12px;font-variant-numeric:tabular-nums;will-change:transform}
+#watch .tag:after{content:'';position:absolute;left:50%;top:100%;margin-left:-5px;border:5px solid transparent;border-top-color:#112424}
+#watch .tag b{color:#ffcf77}
+body:has(#watch:not([hidden])) :is(footer,#voiceLine,#hurt,output){display:none}
+@media(max-width:540px){#watch nav{white-space:normal;width:80%;text-align:center}#watch header{top:12%}}
 </style>
 <div id="voiceLine"></div>
 <div id="bag" hidden><article><header><h2>Инвентарь</h2><b id="stats"></b><button id="closeBag">Tab　×</button></header>
@@ -96,6 +105,7 @@ body:has(section:not([hidden])) :is(footer,#music){display:none}
 <p id="stockInfo"></p><nav><button id="carry">В рюкзак</button> <button id="ship">На свою виллу</button></nav>
 <div id="stockGrid"></div><div id="stockHelp"></div></dialog>
 <output hidden><kbd></kbd><div><small></small><b></b></div><i></i></output>
+<div id="watch" hidden><header></header><nav>Колесо — масштаб　·　ЛКМ — перемещение　·　Двойной щелчок — вся карта</nav></div>
 <div id="war" hidden></div>
 <div id="claim" hidden><span></span><progress max="250"></progress></div>
 <div id="results" hidden><article><small>САНТА-ЛУСИЯ　 /　 ИТОГИ</small><h2></h2><p></p><div id="standings"></div><p id="returnInfo"></p></article></div>

@@ -429,7 +429,7 @@ function resident(v,r){
 function syncResidents(homes,me){
  let text=''
  homes.forEach(([alarm,people],i)=>{
-  const v=villas[i],near=Math.hypot(me.x-v.x,me.z-v.z)<52
+  const v=villas[i],near=watching||Math.hypot(me.x-v.x,me.z-v.z)<52
   if(alarm&&v.id===id)text='⚠ Вторжение на вашу виллу'
   else if(alarm&&!text&&Math.abs(me.x-v.x)<(v.angle%Math.PI?11:13)&&Math.abs(me.z-v.z)<(v.angle%Math.PI?13:11))text='Чужая вилла · Охрана подняла тревогу'
   people.forEach(([x,z,a,state],r)=>{
@@ -1072,6 +1072,67 @@ give.onclick=()=>{
  giveInfo.textContent='Нажми ещё раз для подтверждения'
  setTimeout(()=>{giveInfo.textContent=''},4000)
 }
+const watch=document.querySelector('#watch'),topView=new T.OrthographicCamera(-1,1,1,-1,.1,420)
+topView.up.set(0,0,-1)
+let watching=false,scaleView=1,centerX=0,centerZ=0,drag=null
+const labels=new Map(),projected=new T.Vector3()
+function overhead(t){
+ const unit=212/Math.min(innerWidth,innerHeight)/scaleView
+ const w=innerWidth*unit/2,h=innerHeight*unit/2
+ centerX=T.MathUtils.clamp(centerX,Math.min(0,w-edge),Math.max(0,edge-w))
+ centerZ=T.MathUtils.clamp(centerZ,Math.min(0,h-edge),Math.max(0,edge-h))
+ Object.assign(topView,{left:-w,right:w,top:h,bottom:-h})
+ topView.position.set(centerX,180,centerZ);topView.lookAt(centerX,0,centerZ)
+ topView.updateProjectionMatrix();topView.updateMatrixWorld()
+ for(const [key,tag] of labels){
+  const g=actors.get(key)
+  tag.hidden=!g||!!g.target.dead
+  if(tag.hidden)continue
+  projected.copy(g.position).project(topView)
+  tag.style.transform='translate('+Math.round((1+projected.x)*innerWidth/2)+'px,'+Math.round((1-projected.y)*innerHeight/2-7)+'px) translate(-50%,-100%)'
+ }
+ sky(topView,(clockOrigin+t)/1000,true)
+ const fog=scene.fog
+ scene.fog=null
+ renderer.render(scene,topView)
+ scene.fog=fog
+}
+canvas.addEventListener('wheel',e=>{
+ if(!watching)return
+ e.preventDefault()
+ const before=scaleView
+ scaleView=T.MathUtils.clamp(before*Math.exp(-e.deltaY*.0015),1,8)
+ const shift=212/Math.min(innerWidth,innerHeight)*(1/before-1/scaleView)
+ centerX+=(e.clientX-innerWidth/2)*shift;centerZ+=(e.clientY-innerHeight/2)*shift
+},{passive:false})
+canvas.addEventListener('pointerdown',e=>{
+ if(!watching||e.button!==0)return
+ canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY]
+})
+canvas.addEventListener('pointermove',e=>{
+ if(!watching||!drag)return
+ const unit=212/Math.min(innerWidth,innerHeight)/scaleView
+ centerX+=(drag[0]-e.clientX)*unit;centerZ+=(drag[1]-e.clientY)*unit
+ drag=[e.clientX,e.clientY]
+})
+canvas.addEventListener('lostpointercapture',()=>drag=null)
+canvas.addEventListener('dblclick',()=>{if(watching){scaleView=1;centerX=centerZ=0}})
+function observe(packet,mine){
+ const live=packet.players.filter(p=>!p.dead&&p.hp>0&&!packet.clans.find(c=>c.id===p.id)?.out)
+ watching=!!mine.out&&!packet.result&&live.length>2
+ watch.hidden=!watching;results.hidden=watching
+ if(!watching){drag=null;return}
+ watch.querySelector('header').textContent='Вы выбыли · Наблюдение · В живых '+live.length
+ for(const p of live){
+  let tag=labels.get(p.id)
+  if(!tag){
+   tag=document.createElement('div');tag.className='tag'
+   tag.innerHTML='<b>№'+p.id+'</b>　<span></span>'
+   labels.set(p.id,tag);watch.append(tag)
+  }
+  tag.lastChild.textContent='♥ '+p.hp
+ }
+}
 const reasons={left:'Отключение',defeat:'Боевой состав потерян',surrender:'Сдача',capture:'Вилла захвачена'}
 function syncRound(packet,me){
  const {clans,result}=packet,mine=clans.find(c=>c.id===id)
@@ -1093,7 +1154,10 @@ function syncRound(packet,me){
    finished=true;document.exitPointerLock?.();free=true;keys.clear();ads=firing=orbit=false
    bag.hidden=true;supply.close();menu.hidden=true;results.hidden=false
    war.hidden=claim.hidden=hint.hidden=warning.hidden=aim.hidden=true
+   hud.hidden=radar.hidden=counter.hidden=true;injury.textContent="";firstWeapon.visible=false
   }
+  observe(packet,mine)
+  if(watching)return
   const key=JSON.stringify(clans.map(c=>[c.out,c.guards,c.by,!!c.offline]))+String(result?.winner)
   if(key!==scoreKey){
    scoreKey=key
@@ -1126,15 +1190,17 @@ socket.onmessage=e=>{
  const data=packet.players,me=data.find(p=>p.id===id)
  if(!me)return
  syncRound(packet,me)
- if(finished)return
+ if(finished&&!watching)return
  supplyData={me,at:station(me),stock:packet.stock,refill:packet.refill}
  if(supply.open)renderStock()
  racks.forEach(({rack,items},i)=>{
-  rack.visible=Math.hypot(me.x-rack.position.x,me.z-rack.position.z)<23
+  rack.visible=watching||Math.hypot(me.x-rack.position.x,me.z-rack.position.z)<23
   if(rack.visible)items.forEach((m,k)=>m.visible=packet.stock[villas[i].id][k]>0)
  })
  syncResidents(packet.homes,me)
  syncGround(packet.drops,me)
+ let prompt=""
+ if(!watching){
  if(me.dead||me.time||me.reload||me.w<4)firing=false
  menu.hidden=true;hud.hidden=false;aim.hidden=orbit||!bag.hidden
  refreshBag(me)
@@ -1153,13 +1219,14 @@ socket.onmessage=e=>{
  }
  if(!spec||me.dead){ads=false;kick=0}
  const item=pickup(me,packet.loot,packet.ammo,packet.medical)
- const prompt=item?(item.med?treatment[item.med]:item.box?'Патроны +'+Math.min(ammoAmount,maxReserve-me.reserve):names[gear[item.i]]):''
+ prompt=item?(item.med?treatment[item.med]:item.box?'Патроны +'+Math.min(ammoAmount,maxReserve-me.reserve):names[gear[item.i]]):''
+ }
  pickups.forEach((g,i)=>{
  g.visible=!packet.loot[i]
  boxes[i].visible=!packet.ammo[i]
  meds[i].visible=!packet.medical[i]
  })
- showHint(me,nearest?(nearest.pack?'Рюкзак №'+nearest.owner+' · '+nearest.items.length+' поз.':itemName(nearest.items[0][0]))+(prompt?' · Shift+E — '+prompt:''):prompt)
+ if(!watching)showHint(me,nearest?(nearest.pack?'Рюкзак №'+nearest.owner+' · '+nearest.items.length+' поз.':itemName(nearest.items[0][0]))+(prompt?' · Shift+E — '+prompt:''):prompt)
  packet.objects.forEach((o,i)=>{
  const g=fauna[i];g.visible=!!o
  if(!o){g.dest=null;return}
@@ -1223,7 +1290,7 @@ socket.onmessage=e=>{
  }
  }
  }
-socket.addEventListener('close',()=>{results.hidden=claim.hidden=war.hidden=true;document.exitPointerLock?.();warning.hidden=true;menu.hidden=false;supply.close();hud.hidden=radar.hidden=bag.hidden=aim.hidden=true})
+socket.addEventListener('close',()=>{watching=false;watch.hidden=results.hidden=claim.hidden=war.hidden=true;document.exitPointerLock?.();warning.hidden=true;menu.hidden=false;supply.close();hud.hidden=radar.hidden=bag.hidden=aim.hidden=true})
 let last=0
 const ray=new T.Ray(),bounds=solids.map(([x,z,w,d,h,b=0])=>new T.Box3(new T.Vector3(x-w/2,b,z-d/2),new T.Vector3(x+w/2,h,z+d/2)))
 renderer.setAnimationLoop(t=>{
@@ -1280,6 +1347,7 @@ renderer.setAnimationLoop(t=>{
  g.item.rotation.set(-attack*.48+.45*reach,.45*aid,reload*.72+aid*Math.sin(t*.02)*.44)
  g.scale.y+=((p.c?.68:1)-g.scale.y)*blend
  }
+ if(watching){overhead(t);return}
  const me=actors.get(id)
  if(me){
  const p=me.target

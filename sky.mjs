@@ -72,7 +72,8 @@ export function createSky(scene,ambient,sun,part,stone,houses){
  const dusk=color(0xff9962),night=color(0x101c3b),blue=color(0x60bde0)
  const mist=color(0x344263),sand=color(0xffdbac),moon=color(0xa6c8ff),white=color(0xfff5df)
  scene.fog.density=.009
- return (camera,time)=>{
+ return (camera,time,overhead=false)=>{
+  clouds.visible=stars.visible=dome.visible=!overhead
   const a=(time%1200)*tau/1200,h=sin(a)
   const day=T.MathUtils.smoothstep(h,-.21,.35),warm=1-T.MathUtils.smoothstep(Math.abs(h),0,.36)
   axis.set(cos(a),h,.35*h).normalize()
