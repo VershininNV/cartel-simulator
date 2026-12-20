@@ -1,4 +1,4 @@
-import {villas,edge,elevation,houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
+import {stockLimit,station,villas,edge,elevation,houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
 import {Box3,Vector3,Ray} from 'three'
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function spawn(id){
@@ -85,6 +85,28 @@ export function createWorld(players){
  obstacles=buildObstacles()
  const homes=villas.map(household)
  const guards=homes.flatMap(h=>h.people.filter(n=>n.guard))
+ const stock=Object.fromEntries([0,...villas.map(v=>v.id)].map(k=>[k,[...stockLimit]]))
+ let refill=500
+ function supply(p,cmd){
+  const at=station(p),k=cmd%10,ship=cmd>30
+  if(at===null||!stock[p.id]||k<1||k>8||p.reload||!stock[at][k])return
+  const source=stock[at],home=stock[p.id]
+  let amount=Math.min(source[k],k===8?ammoAmount:1)
+  if(ship){
+   if(at!==0)return
+   amount=Math.min(amount,stockLimit[k]-home[k])
+   home[k]+=amount
+  }else if(k<=5){
+   if(p.bag[k]!=null)return
+   p.bag[k]=guns[k]?.capacity||0
+   equip(p,k)
+  }else if(k===8){
+   amount=Math.min(amount,maxReserve-p.reserve)
+   p.reserve+=amount
+  }else p.med[k-5]++
+  source[k]-=amount
+  if(amount)p.gesture=10
+ }
  const drops=new Map()
  let serial=0
  function release(p,slot=0){
@@ -165,6 +187,7 @@ export function createWorld(players){
  return
  }
  const cmd=input.cmd
+ if(Number.isInteger(cmd)&&cmd>=21&&cmd<=38){supply(p,cmd);return}
  if(input.transfer){takeItems(p,input.transfer);return}
  if(Number.isInteger(cmd)&&cmd>=11&&cmd<=18){release(p,cmd-10);return}
  if(cmd===6||cmd===7){
@@ -297,6 +320,7 @@ export function createWorld(players){
   }
  }
  function update(){
+ if(!--refill){stock[0]=[...stockLimit];refill=500}
  for(const home of homes){
   const {v}=home
   const intruders=[...players.values()].filter(p=>{
@@ -331,7 +355,7 @@ export function createWorld(players){
  })
  }
  function snapshot(){
- return {homes:homes.map(h=>[h.alert,h.people.map(n=>[Math.round(n.x*100),Math.round(n.z*100),Math.round(n.a*100),n.state])]),players:[...players.values()],drops:Array.from(drops.values(),entry=>entry.data),loot:loot.map(Boolean),ammo:ammo.map(Boolean),medical:medical.map(Boolean),objects:objects.map(o=>[+o.x.toFixed(2),+o.z.toFixed(2),+o.a.toFixed(2),o.dead]),events:events.splice(0)}
+ return {stock,refill,homes:homes.map(h=>[h.alert,h.people.map(n=>[Math.round(n.x*100),Math.round(n.z*100),Math.round(n.a*100),n.state])]),players:[...players.values()],drops:Array.from(drops.values(),entry=>entry.data),loot:loot.map(Boolean),ammo:ammo.map(Boolean),medical:medical.map(Boolean),objects:objects.map(o=>[+o.x.toFixed(2),+o.z.toFixed(2),+o.a.toFixed(2),o.dead]),events:events.splice(0)}
  }
  return {tick,update,snapshot,objects}
 }

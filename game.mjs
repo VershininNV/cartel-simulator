@@ -1,6 +1,6 @@
 import * as T from './three.module.js'
 import {socket,id,start,origin} from './lobby.mjs'
-import {villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
+import {stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
 import {createSky} from './sky.mjs'
 import {weapon} from './models.mjs'
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.1,220)
@@ -469,8 +469,9 @@ function showHint(p,prompt){
  if(p.dead){label='ВОЗРОЖДЕНИЕ';title=Math.ceil(p.dead/25)+' с';key='♥';progress=1-p.dead/75}
  else if(p.use){label='ПЕРВАЯ ПОМОЩЬ';title=p.use===1?'Лечение':'Перевязка';key='+';progress=1-p.time/(p.use===1?40:23)}
  else if(free){label='ОБЗОР';title='Вернуться в игру';key='ЛКМ'}
+ else if(station(p)!==null){label='СНАБЖЕНИЕ';key='F';title=(station(p)?'Оружейная':'Городской склад')+(nearest?' · E — вещи рядом':'')}
  else if(!prompt&&p.w>=3&&!p.mag&&!p.reload&&p.reserve){label='МАГАЗИН ПУСТ';title='Перезарядить';key='R'}
- hint.hidden=!title||!bag.hidden||orbit
+ hint.hidden=supply.open||!title||!bag.hidden||orbit
  if(hint.hidden)return
  if(hint.querySelector('b').textContent!==title||hint.querySelector('small').textContent!==label){
  hint.querySelector('kbd').textContent=key
@@ -563,6 +564,44 @@ const boxes=houses.map(([x,z])=>{
  for(let i=-1;i<=1;i++)part(g,cream,i*.055,0,.177,.029,.12,.02)
  return g
 })
+function signBoard(x,y,z,angle,text,width){
+ const label=document.createElement('canvas');label.width=512;label.height=96
+ const ctx=label.getContext('2d')
+ ctx.fillStyle='#153739';ctx.fillRect(0,0,512,96)
+ ctx.fillStyle='#ffdc8c';ctx.font='bold 58px Arial';ctx.textAlign='center';ctx.fillText(text,256,69,485)
+ const map=new T.CanvasTexture(label);map.colorSpace=T.SRGBColorSpace
+ const panel=new T.Mesh(new T.PlaneGeometry(width,.57),new T.MeshBasicMaterial({map,side:T.DoubleSide}))
+ panel.position.set(x,y,z);panel.rotation.y=angle;scene.add(panel)
+}
+const racks=villas.map(v=>{
+ const [x,z]=v.point(-8.5,5.13)
+ signBoard(x,2.68,z,v.angle,'ARMERÍA',3.75)
+ const rack=new T.Group();scene.add(rack)
+ const [u,l]=v.point(-8.5,0)
+ rack.position.set(u,0,l);rack.rotation.y=v.angle
+ part(rack,0x243638,0,1.81,.16,4.2,1.78,.09)
+ for(let j=0;j<7;j++)part(rack,0x435454,0,1.13+j*.23,.22,4.12,.032,.04)
+ const items=[]
+ for(let k=1;k<=8;k++){
+  const model=k===8?boxes[0].clone():weapon(k)
+  rack.add(model);items[k]=model
+  model.rotation.y=k<6?-Math.PI/2:0
+  model.position.set(0,0,0)
+  const center=new T.Box3().setFromObject(model).getCenter(new T.Vector3())
+  const [a,b]=[[0,0],[-1.42,2.27],[-1.42,1.73],[-.42,2.2],[.86,2.27],[.83,1.63],[-1.3,1.15],[0,1.15],[1.3,1.15]][k]
+  model.position.set(a,b,k<6?.36:.75).sub(center)
+ }
+ return {rack,items}
+})
+const market=new T.Group();scene.add(market)
+market.position.set(depot[0],0,depot[1]);market.rotation.y=-Math.PI/2
+part(market,wood,0,.47,0,3,.94,1.2)
+for(let i=0;i<12;i++)part(market,i%2?teal:cream,(i-5.5)*.28,2.87,0,.28,.14,1.9)
+for(const s of [-1,1])part(market,wood,s*1.41,1.83,-.48,.13,1.83,.13)
+for(const k of [6,7,8]){
+ const m=k===8?boxes[0].clone():weapon(k);m.position.set((k-7)*.85,1.15,0);market.add(m)
+}
+signBoard(depot[0]-.67,2.55,depot[1],-Math.PI/2,'SUMINISTROS',3.05)
 const radar=document.querySelector('#radar'),mapCtx=radar.getContext('2d')
 const hurt=document.querySelector('#hurt'),injury=document.querySelector('#injury')
 let flash=0
@@ -610,6 +649,11 @@ function drawMap(p){
   const [u,w]=mapPoint(v.x,v.z)
   ctx.fillStyle=v.id===id?'#ffd36a':'#ffe6c1';ctx.beginPath();ctx.arc(u,w,14,0,Math.PI*2);ctx.fill()
   ctx.fillStyle='#192928';ctx.font='bold 18px Arial';ctx.textAlign='center';ctx.fillText(v.id,u,w+6)
+ }
+ for(const pos of [depot,...villas.filter(v=>v.id===id).map(v=>v.point(-8.5,2.5))]){
+  const [x,y]=mapPoint(...pos)
+  ctx.fillStyle='#183d39';ctx.fillRect(x-11,y-11,22,22)
+  ctx.fillStyle='#ffdb75';ctx.font='bold 18px Arial';ctx.textAlign='center';ctx.fillText('F',x,y+6)
  }
  for(const [x,z] of houses){
   const [u,v]=mapPoint(x,z+3.4)
@@ -818,6 +862,37 @@ let firing=false,dropping=false,nearest=null,nearKey=''
 const nearby=document.querySelector('#nearby'),discard=document.querySelector('#discard')
 const ground=new Map()
 const itemName=k=>names[k]||treatment[k-5]||'Патроны'
+const supply=document.querySelector('#supply'),carry=document.querySelector('#carry'),ship=document.querySelector('#ship')
+let supplyData,shipping=false
+const stockTiles=Array.from({length:8},(_,i)=>{
+ const k=i+1,b=document.createElement('button')
+ b.innerHTML='<b>'+itemName(k)+'</b><img alt="" src="'+previewImages[k]+'"><span></span><span></span>'
+ b.onclick=()=>{send((shipping?30:20)+k);b.disabled=true}
+ document.querySelector('#stockGrid').append(b)
+ return b
+})
+function renderStock(){
+ const {me,stock,at,refill}=supplyData
+ if(at===null){supply.close();return}
+ const city=at===0
+ document.querySelector('#stockTitle').textContent=city?'Городской склад':'Оружейная · Вилла №'+id
+ document.querySelector('#stockInfo').textContent=city?'Пополнение через '+Math.ceil(refill/25)+' с · Общий запас города':'Пополнение на городском складе у перекрёстка · Метка F'
+ supply.querySelector('nav').hidden=!city
+ carry.setAttribute('aria-pressed',String(!shipping));ship.setAttribute('aria-pressed',String(shipping))
+ document.querySelector('#stockHelp').textContent=me.reload?'Идёт перезарядка':me.time?'Идёт лечение':shipping?'Выбери предмет для отправки на виллу.':'Выбери предмет, чтобы взять его. Патроны выдаются по 12.'
+ stockTiles.forEach((b,i)=>{
+  const k=i+1,n=stock[at][k],have=shipping?stock[id][k]:k===8?me.reserve:k>=6?me.med[k-5]:Number(me.bag[k]!=null)
+  const full=shipping?have>=stockLimit[k]:k===8?have>=maxReserve:k<=5&&have>0
+  b.disabled=!n||full||!!me.time||!!me.reload
+  const count='На складе · '+n,dest=(shipping?'На вилле · ':'С собой · ')+have
+  if(b.children[2].textContent!==count)b.children[2].textContent=count
+  if(b.lastChild.textContent!==dest)b.lastChild.textContent=dest
+ })
+}
+carry.onclick=()=>{shipping=false;renderStock()}
+ship.onclick=()=>{shipping=true;renderStock()}
+document.querySelector('#leaveStock').onclick=()=>supply.close()
+supply.onclose=()=>{if(!menu.hidden)capture()}
 function groundModel(d){
  const g=new T.Group()
  if(d.pack){
@@ -924,6 +999,11 @@ function send(action){
 }
 setInterval(()=>send(),200)
 onkeydown=e=>{
+ if(supply.open){if(e.code==='KeyF'&&!e.repeat)supply.close();return}
+ if(e.code==='KeyF'&&!e.repeat&&bag.hidden&&supplyData&&supplyData.at!==null){
+  keys.clear();free=true;ads=orbit=firing=false;send();document.exitPointerLock?.()
+  shipping=false;renderStock();supply.showModal();return
+ }
  if(id&&e.code==='Tab')e.preventDefault()
  if(!id||e.repeat)return
  if(e.code==='Tab'||(!bag.hidden&&e.code==='Escape')){toggleBag(bag.hidden);return}
@@ -978,6 +1058,12 @@ socket.onmessage=e=>{
  const packet=JSON.parse(e.data)
  const data=packet.players,me=data.find(p=>p.id===id)
  if(!me)return
+ supplyData={me,at:station(me),stock:packet.stock,refill:packet.refill}
+ if(supply.open)renderStock()
+ racks.forEach(({rack,items},i)=>{
+  rack.visible=Math.hypot(me.x-rack.position.x,me.z-rack.position.z)<23
+  if(rack.visible)items.forEach((m,k)=>m.visible=packet.stock[villas[i].id][k]>0)
+ })
  syncResidents(packet.homes,me)
  syncGround(packet.drops,me)
  if(me.dead||me.time||me.reload||me.w<4)firing=false
@@ -1068,7 +1154,7 @@ socket.onmessage=e=>{
  }
  }
  }
-socket.addEventListener('close',()=>{document.exitPointerLock?.();warning.hidden=true;menu.hidden=false;hud.hidden=radar.hidden=bag.hidden=aim.hidden=true})
+socket.addEventListener('close',()=>{document.exitPointerLock?.();warning.hidden=true;menu.hidden=false;supply.close();hud.hidden=radar.hidden=bag.hidden=aim.hidden=true})
 let last=0
 const ray=new T.Ray(),bounds=solids.map(([x,z,w,d,h,b=0])=>new T.Box3(new T.Vector3(x-w/2,b,z-d/2),new T.Vector3(x+w/2,h,z+d/2)))
 renderer.setAnimationLoop(t=>{

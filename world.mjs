@@ -26,9 +26,22 @@ export function pickup(p,loot,ammo,medical=[]){
  return result
 }
 export const names=['Кулаки','Нож «Звезда»','Мачете','Револьвер','АКСУ','Золотой АК']
-export const indoors=p=>p.y<2.8&&(villas.some(v=>{const [x,z]=v.point(0,-5.5);return Math.abs(p.x-x)<(v.angle%Math.PI?3.5:8)&&Math.abs(p.z-z)<(v.angle%Math.PI?8:3.5)})||houses.some(([x,z])=>Math.abs(p.x-x)<4&&Math.abs(p.z-z)<3.35))
+export const stockLimit=[0,1,1,1,1,1,3,4,72]
+export const depot=[7,6]
+export function station(p){
+ if(p.dead||p.y>1.3)return null
+ if(Math.hypot(p.x-depot[0],p.z-depot[1])<2.25)return 0
+ const v=villas.find(v=>v.id===p.id)
+ if(v&&inArmory(p,v))return v.id
+ return null
+}
+function inArmory(p,v){
+ const [x,z]=v.point(-8.5,2.5)
+ return Math.abs(p.x-x)<2.4&&Math.abs(p.z-z)<2.4
+}
+export const indoors=p=>p.y<2.8&&(villas.some(v=>inArmory(p,v))||villas.some(v=>{const [x,z]=v.point(0,-5.5);return Math.abs(p.x-x)<(v.angle%Math.PI?3.5:8)&&Math.abs(p.z-z)<(v.angle%Math.PI?8:3.5)})||houses.some(([x,z])=>Math.abs(p.x-x)<4&&Math.abs(p.z-z)<3.35))
 export const eye=p=>p.y+(p.c?1.13:1.72)
-export const solids=[]
+export const solids=[[...depot,1.2,3,.94]]
 for(const [i,[x,z]] of houses.entries()){
  if(i%2)solids.push([x+2,z,1.52,1.52,5.9,4.1])
  solids.push([x,z-2.9,8,.2,4],[x,z-1.6,2.7,.8,.94],[x+2.5,z+4.85,.78,.78,.79],[x+1.65,z+4.85,.78,.78,1.58],[x-2.14,z+4.95,.85,.85,.6])
@@ -106,8 +119,14 @@ export function configure(ids){
   add(0,11,5,.7,.25,'roof',3.2)
   add(0,3,3,3,.52,'wall');add(0,3,2.7,2.7,.04,'water',.52)
   add(0,3,.42,.42,1.4,'wall')
-  add(-8.5,2.5,5,5,3,'wall');add(-8.5,2.5,5.4,5.4,.28,'roof',3)
-  add(-8.5,5.05,2,.1,2.35,'wood',0,false)
+  add(-8.5,0,5,.22,3,'wall')
+  for(const s of [-1,1]){
+   add(-8.5+s*2.39,2.5,.22,5,3,'wall')
+   add(-8.5+s*1.75,5,1.5,.22,3,'wall')
+  }
+  add(-8.5,5,2,.22,.65,'wall',2.35)
+  add(-8.5,2.5,5.4,5.4,.28,'roof',3)
+  add(-8.5,.64,4.2,.88,.92,'wood')
   add(-5.5,-7,3,1.6,.6,'wood');add(5.5,-7,3,1,.95,'wood')
  })
  for(const [x,z,w,d,h] of rawRocks){

@@ -49,6 +49,19 @@ section h1{font-size:clamp(34px,6vw,100px);text-shadow:0 4px #462c2844;margin-bo
 #room button[aria-pressed=true]{background:#36514c;color:#fff4d6}
 body:has(section:not([hidden])) :is(footer,#music){display:none}
 @media(max-width:740px),(max-height:560px){section{flex-direction:column;justify-content:safe center;gap:18px}section h1{font-size:32px;margin:8px 0}section br{display:none}#room{padding:18px}}
+#supply{background:#142727;color:#fff4d6;width:min(720px,92vw);border:0;border-radius:16px;padding:20px;box-sizing:border-box}
+#supply[open]{animation:open .18s ease-out}
+#supply::backdrop{background:#0b171ac4;backdrop-filter:blur(4px)}
+#supply header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#supply h2{margin:0;font:900 24px Arial}
+#supply button{padding:10px;font-size:14px;background:#294241;color:#fff4d6}
+#supply button[aria-pressed=true],#supply button:hover:enabled{background:#ffd076;color:#28281d}
+#supply button:disabled{opacity:.62;cursor:default}
+#stockGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0}
+#stockGrid img{width:100%;height:clamp(44px,9vh,86px);object-fit:contain;display:block}
+#stockGrid span{display:block;font:13px/1.5 Arial}
+#supply p{color:#ffdc91;line-height:1.45}
+@media(max-width:650px){#stockGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 <div id="voiceLine"></div>
 <div id="bag" hidden><article><header><h2>Инвентарь</h2><b id="stats"></b><button id="closeBag">Tab　×</button></header>
@@ -59,12 +72,15 @@ body:has(section:not([hidden])) :is(footer,#music){display:none}
 <canvas hidden id="radar" width="360" height="360" aria-label="Миникарта. Север обозначен буквой N, игрок отмечен жёлтой стрелкой" style="position:fixed;left:3%;top:calc(4% + 50px);width:clamp(112px,16vw,180px);border-radius:50%;pointer-events:none;z-index:1"></canvas>
 <div id="hurt" style="position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 39%,#b11d14bb);opacity:0"></div>
 <div id="injury" style="position:fixed;top:14%;width:100%;text-align:center;pointer-events:none;color:#ffd69a;text-shadow:0 1px 5px #321"></div>
-<footer><span><kbd>Tab</kbd>Инвентарь</span><span><kbd>V</kbd><b id="viewLabel"></b></span><span><kbd>СКМ</kbd>Осмотр</span><span><kbd>E</kbd>Взять</span><span><kbd>R</kbd>Перезарядка</span><span><kbd>M</kbd>Музыка</span></footer>
+<footer><span><kbd>F</kbd>Снабжение</span><span><kbd>Tab</kbd>Инвентарь</span><span><kbd>V</kbd><b id="viewLabel"></b></span><span><kbd>СКМ</kbd>Осмотр</span><span><kbd>E</kbd>Взять</span><span><kbd>R</kbd>Перезарядка</span><span><kbd>M</kbd>Музыка</span></footer>
 <div id="ammo" hidden style="position:fixed;right:3%;bottom:4%;background:#152222ed;border-radius:9px;padding:12px 18px;text-align:right;font-variant-numeric:tabular-nums;pointer-events:none">
 <div style="font-size:12px;color:#ffcb6b;letter-spacing:1px"></div>
 <strong style="font-size:32px"></strong> <span></span>
 <div style="height:3px;background:#ffffff30;margin-top:5px"><div style="height:100%;background:#ffcb6b;transform-origin:left"></div></div></div>
 <div id="aim" hidden style="position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:24px Arial;text-shadow:0 1px 3px black;pointer-events:none">+</div>
+<dialog id="supply" aria-labelledby="stockTitle"><header><h2 id="stockTitle"></h2><button id="leaveStock">Закрыть · F</button></header>
+<p id="stockInfo"></p><nav><button id="carry">В рюкзак</button> <button id="ship">На свою виллу</button></nav>
+<div id="stockGrid"></div><div id="stockHelp"></div></dialog>
 <output hidden><kbd></kbd><div><small></small><b></b></div><i></i></output>
 <section>
 <svg viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
