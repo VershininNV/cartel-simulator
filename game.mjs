@@ -1,6 +1,6 @@
 import * as T from './three.module.js'
 import {socket,id,start,origin} from './lobby.mjs'
-import {weaponIds,isWeapon,captureRadius,captureTicks,inZone,stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
+import {calibers,magGun,magSlots,freeMag,bestMag,houseAmmo,weaponIds,isWeapon,captureRadius,captureTicks,inZone,stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
 import {createSky} from './sky.mjs'
 import {weapon,profile} from './models.mjs'
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.1,220)
@@ -753,9 +753,10 @@ function showHint(p,prompt){
  let label=nearest?.pack?'ОБЫСКАТЬ':'ПОДОБРАТЬ',title=prompt,key='E',progress=0
  if(p.dead){label='ВОЗРОЖДЕНИЕ';title=Math.ceil(p.dead/25)+' с';key='♥';progress=1-p.dead/75}
  else if(p.use){label='ПЕРВАЯ ПОМОЩЬ';title=p.use===1?'Лечение':'Перевязка';key='+';progress=1-p.time/(p.use===1?40:23)}
+ else if(p.packing){label='МАГАЗИН';title=p.packing>0?'Снаряжение':'Разрядка';key='Tab';progress=p.mags[Math.abs(p.packing)]/guns[magGun(Math.abs(p.packing))].capacity}
  else if(free){label='ОБЗОР';title='Вернуться в игру';key='ЛКМ'}
  else if(station(p)!==null){label='СНАБЖЕНИЕ';key='F';title=(station(p)?'Оружейная':'Городской склад')+(nearest?' · E — вещи рядом':'')}
- else if(!prompt&&p.w>=3&&!p.mag&&!p.reload&&p.reserve){label='МАГАЗИН ПУСТ';title='Перезарядить';key='R'}
+ else if(!prompt&&p.w>=3&&!p.mag&&!p.reload){label=calibers[guns[p.w].ammo];title=loadedReserve(p)?'Перезарядить':'Проверить боезапас';key=loadedReserve(p)?'R':'Tab'}
  hint.hidden=supply.open||!title||!bag.hidden||orbit
  if(hint.hidden)return
  if(hint.querySelector('b').textContent!==title||hint.querySelector('small').textContent!==label){
@@ -889,7 +890,7 @@ part(market,wood,0,.47,0,3,.94,1.2)
 for(let i=0;i<12;i++)part(market,i%2?teal:cream,(i-5.5)*.28,2.87,0,.28,.14,1.9)
 for(const s of [-1,1])part(market,wood,s*1.41,1.83,-.48,.13,1.83,.13)
 for(const k of [6,7,8]){
- const m=armorId(k)?protectionModel(k):k===8?boxes[0].clone():weapon(k);m.position.set((k-7)*.85,1.15,0);market.add(m)
+ const m=armorId(k)?protectionModel(k):calibers[k]||magGun(k)?ammoModel(k):weapon(k);m.position.set((k-7)*.85,1.15,0);market.add(m)
 }
 signBoard(depot[0]-.67,2.55,depot[1],-Math.PI/2,'SUMINISTROS',3.05)
 const radar=document.querySelector('#radar'),mapCtx=radar.getContext('2d')
@@ -1222,7 +1223,7 @@ function makeIcons(){
  const lamp=new T.DirectionalLight(0xfff6d2,2.4);lamp.position.set(3,5,4);studio.add(lamp)
  renderer.setPixelRatio(1);renderer.setSize(400,184,false);renderer.setClearColor(0,0)
  for(let i=1;i<stockLimit.length;i++){
- const model=armorId(i)?protectionModel(i):i===8?boxes[0].clone():weapon(i);model.position.set(0,0,0);studio.add(model);model.rotation.set(-.1,!isWeapon(i)?.35:-1.35,.1)
+ const model=armorId(i)?protectionModel(i):calibers[i]||magGun(i)?ammoModel(i):weapon(i);model.position.set(0,0,0);studio.add(model);model.rotation.set(-.1,!isWeapon(i)?.35:-1.35,.1)
  const bounds=new T.Box3().setFromObject(model),size=bounds.getSize(new T.Vector3())
  model.position.sub(bounds.getCenter(new T.Vector3()))
  lens.position.z=5;lens.zoom=Math.min(1.86/size.x,.84/size.y,3);lens.updateProjectionMatrix()
@@ -1242,14 +1243,78 @@ const slotButtons=Array.from({length:stockLimit.length},(_,i)=>{
  b.onclick=()=>choose(i)
  return b
 })
-const ammoTile=document.createElement('button')
-ammoTile.disabled=true;ammoTile.style.opacity='1'
-ammoTile.innerHTML='<b>Запас патронов</b><img alt="" src="'+previewImages[8]+'"><span></span>'
-slots.append(ammoTile)
+const ammoPanel=document.querySelector('#ammoPanel')
+let ammoKey=''
+function loadedReserve(p){
+ const slots=magSlots(p.w)
+ return slots.length?slots.reduce((total,k)=>total+(p.mags[k]||0),0):p.rounds[guns[p.w]?.ammo]||0
+}
+function ammoModel(k){
+ if(magGun(k)){
+  const model=weapon(magGun(k)).getObjectByName('magazine').clone()
+  const wrap=new T.Group()
+  wrap.add(model)
+  model.position.sub(new T.Box3().setFromObject(model).getCenter(new T.Vector3()))
+  return wrap
+ }
+ return boxes[0].clone()
+}
+function renderAmmo(p){
+ const key=JSON.stringify([p.w,p.mag,p.rounds,p.mags,p.packing,!!p.swap,!!p.dead,!!p.time,!!p.reload,dropping])
+ if(key===ammoKey)return
+ ammoKey=key
+ ammoPanel.replaceChildren()
+ const spec=guns[p.w],busy=p.dead||p.time||p.reload||p.swap
+ function line(text){
+  const el=document.createElement('div')
+  const label=document.createElement('b');label.textContent=text;el.append(label)
+  ammoPanel.append(el);return el
+ }
+ function action(el,text,cmd,disabled=false){
+  const b=document.createElement('button');b.textContent=text;b.disabled=!!disabled
+  b.onclick=()=>{send(cmd);if(dropping)setDrop(false)}
+  el.append(b)
+ }
+ const title=line(spec?names[p.w]+' · '+calibers[spec.ammo]+' · '+p.mag+' / '+spec.capacity:'Патроны и магазины')
+ if(p.packing)action(title,'Остановить',500)
+ else if(spec&&!dropping)action(title,'Перезарядить · R','KeyR',busy||p.mag===spec.capacity||!loadedReserve(p)||magSlots(p.w).length&&!bestMag(p))
+ const rounds=line('Россыпь')
+ for(const [key,n] of Object.entries(p.rounds)){
+  const k=Number(key)
+  if(!n&&k!==spec?.ammo)continue
+  const label=calibers[k]+' × '+n
+  if(dropping)action(rounds,label,k===8?18:200+k,!n||busy||p.packing)
+  else{
+   const badge=document.createElement('span')
+   badge.textContent=label;badge.classList.toggle('match',k===spec?.ammo);rounds.append(badge)
+  }
+ }
+ if(rounds.children.length===1)rounds.append('Нет патронов')
+ const ids=Object.keys(p.mags).map(Number).sort((a,b)=>Number(magGun(b)===p.w)-Number(magGun(a)===p.w)||a-b)
+ for(const k of ids){
+  const w=magGun(k),gun=guns[w],n=p.mags[k],loose=p.rounds[gun.ammo],active=Math.abs(p.packing)===k
+  const row=line(names[w]+' · '+(k<27?'I':'II')+' · '+n+'/'+gun.capacity)
+  const icon=document.createElement('img');icon.src=previewImages[k>26?k-5:k];icon.alt='';row.prepend(icon)
+  const info=document.createElement('span')
+  info.textContent=active?(p.packing>0?'Снаряжение…':'Разрядка…'):calibers[gun.ammo]
+  row.append(info)
+  const bar=document.createElement('progress');bar.max=gun.capacity;bar.value=n
+  row.append(bar)
+  if(dropping)action(row,'Выбросить',200+k,busy||p.packing)
+  else if(!p.packing){
+   action(row,'Снарядить',500+k,busy||!loose||n===gun.capacity)
+   action(row,'Разрядить',600+k,busy||!n||loose===maxReserve)
+   if(w===p.w)action(row,'Вставить',700+k,busy||!n)
+  }
+ }
+ if(spec&&magSlots(p.w).length&&!magSlots(p.w).some(k=>p.mags[k]!=null))line('Нужен запасной магазин · F на складе')
+ if(spec&&!magSlots(p.w).length)line('Встроенный магазин · R заряжает из россыпи')
+}
+
 let firing=false,dropping=false,nearest=null,nearKey=''
 const nearby=document.querySelector('#nearby'),discard=document.querySelector('#discard')
 const ground=new Map()
-const itemName=k=>({9:'Шлем',10:'Бронежилет'})[k]||names[k]||treatment[k-5]||'Патроны'
+const itemName=k=>magGun(k)?"Маг. "+names[magGun(k)]:calibers[k]||({9:'Шлем',10:'Бронежилет'})[k]||names[k]||treatment[k-5]||'Патроны'
 const supply=document.querySelector('#supply'),carry=document.querySelector('#carry'),ship=document.querySelector('#ship')
 let supplyData,shipping=false
 const stockTiles=Array.from({length:stockLimit.length-1},(_,i)=>{
@@ -1267,11 +1332,11 @@ function renderStock(){
  document.querySelector('#stockInfo').textContent=city?'Пополнение через '+Math.ceil(refill/25)+' с · Общий запас города':'Пополнение на городском складе у перекрёстка · Метка F'
  supply.querySelector('nav').hidden=!city
  carry.setAttribute('aria-pressed',String(!shipping));ship.setAttribute('aria-pressed',String(shipping))
- document.querySelector('#stockHelp').textContent=me.reload?'Идёт перезарядка':me.time?'Идёт лечение':shipping?'Выбери предмет для отправки на виллу.':'Выбери предмет, чтобы взять его. Патроны выдаются по 12.'
+ document.querySelector('#stockHelp').textContent=me.reload?'Идёт перезарядка':me.time?'Идёт лечение':shipping?'Выбери предмет для отправки на виллу.':'Выбери предмет, чтобы взять его. Россыпь по 12 шт. Магазины на складе полные.'
  stockTiles.forEach((b,i)=>{
-  const k=i+1,n=stock[at][k],have=shipping?stock[id][k]:armorId(k)?Number(!!me.protection[k-9]):k===8?me.reserve:!isWeapon(k)?me.med[k-5]:Number(me.bag[k]!=null)
-  const full=shipping?have>=stockLimit[k]:k===8?have>=maxReserve:(isWeapon(k)||armorId(k))&&have>0
-  b.disabled=!n||full||!!me.time||!!me.reload
+  const k=i+1,n=stock[at][k],have=shipping?stock[id][k]:armorId(k)?Number(!!me.protection[k-9]):calibers[k]?me.rounds[k]:magGun(k)?magSlots(magGun(k)).filter(j=>me.mags[j]!=null).length:!isWeapon(k)?me.med[k-5]:Number(me.bag[k]!=null)
+  const full=shipping?have>=stockLimit[k]:calibers[k]?have>=maxReserve:magGun(k)?have>=2:(isWeapon(k)||armorId(k))&&have>0
+  b.disabled=!n||full||!!me.packing||!!me.time||!!me.reload
   const count='На складе · '+n,dest=(shipping?'На вилле · ':'С собой · ')+have
   if(b.children[2].textContent!==count)b.children[2].textContent=count
   if(b.lastChild.textContent!==dest)b.lastChild.textContent=dest
@@ -1295,7 +1360,7 @@ function groundModel(d){
  }
  part(g,ink,0,.65,0,.28,.08,.08)
  }else{
- const k=d.items[0][0],m=armorId(k)?protectionModel(k):k===8?boxes[0].clone():weapon(k)
+ const k=d.items[0][0],m=armorId(k)?protectionModel(k):calibers[k]||magGun(k)?ammoModel(k):weapon(k)
  m.visible=true;m.position.set(0,.23,0);m.rotation.y=1.3;g.add(m)
  }
  const ring=new T.Mesh(new T.RingGeometry(.44,.475,24),groundRing)
@@ -1316,7 +1381,7 @@ function syncGround(list,p){
  }
  close.sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))
  nearest=close[0]
- const key=JSON.stringify([close,p.bag,p.protection,p.reserve,!!p.dead,!!p.time])
+ const key=JSON.stringify([close,p.bag,p.protection,p.rounds,p.mags,p.packing,!!p.dead,!!p.time])
  if(key===nearKey)return
  nearKey=key;nearby.replaceChildren()
  for(const d of close){
@@ -1324,15 +1389,15 @@ function syncGround(list,p){
  title.textContent=d.pack?'Рюкзак игрока №'+d.owner+' · '+d.items.length+' поз.':'На земле'
  nearby.append(title)
  function take(k,label,disabled){
- const btn=document.createElement('button');btn.textContent=label;btn.disabled=disabled||!!p.time||!!p.dead
+ const btn=document.createElement('button');btn.textContent=label;btn.disabled=disabled||!!p.time||!!p.dead||!!p.packing
  btn.onclick=()=>send({take:d.id,slot:k})
  nearby.append(btn)
  }
  for(const [k,n] of d.items){
- const duplicate=armorId(k)?!!p.protection[k-9]:isWeapon(k)&&p.bag[k]!=null
- take(k,itemName(k)+(armorId(k)?' · '+n+'%':!isWeapon(k)?' × '+n:guns[k]?' · '+n+' / '+guns[k].capacity:'')+(duplicate?' · уже есть':k===8&&p.reserve>=maxReserve?' · запас полон':''),duplicate||(k===8&&p.reserve>=maxReserve))
+ const duplicate=magGun(k)?!freeMag(p,magGun(k)):armorId(k)?!!p.protection[k-9]:isWeapon(k)&&p.bag[k]!=null
+ take(k,itemName(k)+(armorId(k)?' · '+n+'%':magGun(k)?' · '+n+'/'+guns[magGun(k)].capacity:!isWeapon(k)?' × '+n:guns[k]?' · '+n+' / '+guns[k].capacity:'')+(duplicate?' · уже есть':calibers[k]&&p.rounds[k]>=maxReserve?' · запас полон':''),duplicate||(calibers[k]&&p.rounds[k]>=maxReserve))
  }
- if(d.items.length>1)take(0,'Забрать всё',!d.items.some(([k])=>armorId(k)?!p.protection[k-9]:isWeapon(k)?p.bag[k]==null:k!==8||p.reserve<maxReserve))
+ if(d.items.length>1)take(0,'Забрать всё',!d.items.some(([k])=>magGun(k)?!!freeMag(p,magGun(k)):armorId(k)?!p.protection[k-9]:isWeapon(k)?p.bag[k]==null:!calibers[k]||p.rounds[k]<maxReserve))
  }
 }
 function setDrop(v){
@@ -1342,9 +1407,9 @@ function setDrop(v){
  if(actors.get(id))refreshBag(actors.get(id).target)
 }
 discard.onclick=()=>setDrop(!dropping)
-ammoTile.onclick=()=>choose(8)
+
 function choose(i){
- if(!bag.hidden&&(i===8?ammoTile:slotButtons[i])?.disabled)return
+ if(!bag.hidden&&slotButtons[i]?.disabled)return
  if(dropping){send((i>=11?200:10)+i);setDrop(false);return}
  send(i>=11?100+i:i)
  if(!bag.hidden)toggleBag(false)
@@ -1399,27 +1464,28 @@ const gearButtons=['helm','vest'].map((name,i)=>{
 hands.onclick=()=>{const w=actors.get(id)?.target.w;if(w)choose(dropping?w:0)}
 function refreshBag(p){
  if(bag.hidden)return
+ discard.disabled=!!p.packing
  gearButtons.forEach(({slot,tile},i)=>{
   const n=p.protection[i],on=p.worn[i]
   tile.hidden=!n||on
-  slot.disabled=tile.disabled=!n||!!p.time||!!p.dead||!!p.reload
+  slot.disabled=tile.disabled=!n||!!p.time||!!p.dead||!!p.reload||!!p.packing
   slot.setAttribute('aria-pressed',String(on))
   slot.lastElementChild.textContent=tile.lastElementChild.textContent=n?n+'% · '+(dropping?'Выбросить':on?'Снять':'Надеть'):'Пусто'
  })
- hands.disabled=!p.w||!!p.time||!!p.dead
+ hands.disabled=!p.w||!!p.time||!!p.dead||!!p.packing
  const label=p.w?itemName(p.w):'Кулаки'
  if(hands.dataset.label!==label){
   hands.dataset.label=label
   hands.innerHTML='<b>В руках</b>'+(p.w?'<img alt="" src="'+previewImages[p.w]+'">':'<br>')+label
  }
- ammoTile.disabled=!dropping||!p.reserve||!!p.dead||!!p.time
+ renderAmmo(p)
  document.querySelector('#stats').textContent='♥ '+p.hp+' / 100'
- ammoTile.lastElementChild.textContent=p.reserve+' / '+maxReserve+' · Общий запас'
+
  slotButtons.forEach((b,i)=>{
  if(!b)return
  const med=i===6||i===7,have=med?p.med[i-5]:p.bag[i]!=null
  b.hidden=i===0||(!med&&!have)||i===p.w
- b.disabled=!!p.dead||!!p.time||!have||(dropping?i===0:(i===6&&p.hp===100)||(i===7&&!p.wounds&&!p.arm&&!p.leg))
+ b.disabled=!!p.dead||!!p.time||!!p.packing||!have||(dropping?i===0:(i===6&&p.hp===100)||(i===7&&!p.wounds&&!p.arm&&!p.leg))
  b.setAttribute('aria-pressed',String(i===p.w))
  const count=guns[i]&&have?' · '+p.bag[i]+' / '+guns[i].capacity:''
  b.lastElementChild.textContent=med?'× '+p.med[i-5]+' · '+(i===6?'+45 здоровья':'Снять ранения'):(!have?'Не найдено':i===p.w?'В руках':i<=2?'Ножны':sidearm(i)?'Кобура':'За спиной')+count
@@ -1463,7 +1529,7 @@ onkeydown=e=>{
  if(e.code==='KeyV'){setView((view+1)%3);return}
  if(e.shiftKey&&/^Digit[1-5]$/.test(e.code)){choose(10+Number(e.code.slice(-1)));return}
  if(/^Digit[0-7]$/.test(e.code)){choose(Number(e.code.slice(-1)));return}
- if(!bag.hidden)return
+ if(!bag.hidden){if(e.code==='KeyR')send('KeyR');return}
  if(e.code==='KeyE'&&nearest&&!e.shiftKey){
  if(nearest.pack||nearest.items.some(([k])=>armorId(k)&&actors.get(id)?.target.protection[k-9])||nearest.items.some(([k])=>isWeapon(k)&&actors.get(id)?.target.bag[k]!=null))toggleBag(true)
  else send({take:nearest.id,slot:0})
@@ -1648,19 +1714,23 @@ socket.onmessage=e=>{
  syncGround(packet.drops,me)
  let prompt=""
  if(!watching){
- if(me.dead||me.time||me.reload||!guns[me.w]?.auto)firing=false
+ if(me.dead||me.time||me.reload||me.packing||!guns[me.w]?.auto)firing=false
  menu.hidden=true;hud.hidden=false;aim.hidden=orbit||!bag.hidden
  refreshBag(me)
  radar.hidden=false
  injury.textContent=me.dead?'':[me.leg?'Нога · скорость снижена '+Math.ceil(me.leg/25)+' с':'',me.arm?'Рука · атаки медленнее '+Math.ceil(me.arm/25)+' с':''].filter(Boolean).join('   /   ')
  hud.querySelector('span').textContent=data.length+' / 10　·　♥ '+me.hp+'　·　'+names[me.w]
  const spec=guns[me.w],previous=actors.get(id)?.target
+ if(previous?.packing){
+  const k=Math.abs(previous.packing)
+  if(me.mags[k]!=null&&previous.mags[k]!==me.mags[k])sound(1,.32)
+ }
  counter.hidden=!spec||!!me.dead
  if(spec){
- const label=me.swap?(me.stowing?'УБИРАЮ':'ДОСТАЮ'):me.reload?'ПЕРЕЗАРЯДКА':!me.mag?(me.reserve?'R · ПЕРЕЗАРЯДИТЬ':'НЕТ ПАТРОНОВ'):names[me.w].toUpperCase()+(spec.auto?' · АВТО':' · ОДИН.')
+ const label=me.swap?(me.stowing?'УБИРАЮ':'ДОСТАЮ'):me.reload?'ПЕРЕЗАРЯДКА':!me.mag?(loadedReserve(me)?'R · ПЕРЕЗАРЯДИТЬ':'TAB · '+calibers[spec.ammo]):names[me.w].toUpperCase()+(spec.auto?' · АВТО':' · ОДИН.')
  counter.firstElementChild.textContent=label
  counter.querySelector('strong').textContent=String(me.mag).padStart(2,'0')
- counter.querySelector('span').textContent='/ '+me.reserve
+ counter.querySelector('span').textContent='/ '+loadedReserve(me)+' · '+calibers[spec.ammo]
  counter.lastElementChild.firstElementChild.style.transform='scaleX('+(me.reload?1-me.reload/spec.ticks:me.mag/spec.capacity)+')'
  if(me.reload){
   const ticks=guns[me.w].ticks
@@ -1672,7 +1742,7 @@ socket.onmessage=e=>{
  }
  if(!me.w||me.dead){ads=false;kick=0}
  const item=pickup(me,packet.loot,packet.ammo,packet.medical)
- prompt=item?(item.med?treatment[item.med]:item.box?'Патроны +'+Math.min(ammoAmount,maxReserve-me.reserve):names[gear[item.i]]):''
+ prompt=item?(item.med?treatment[item.med]:item.box?calibers[houseAmmo[item.i]]+' +'+Math.min(ammoAmount,maxReserve-me.rounds[houseAmmo[item.i]]):names[gear[item.i]]):''
  }
  pickups.forEach((g,i)=>{
  g.visible=!packet.loot[i]

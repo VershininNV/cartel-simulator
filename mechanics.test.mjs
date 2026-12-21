@@ -1,9 +1,68 @@
 import assert from 'node:assert/strict'
 import {createWorld,spawn} from './simulation.mjs'
-import {edge,elevation,rocks,houses,gear,indoors,guns} from './world.mjs'
+import {edge,elevation,rocks,houses,gear,indoors,guns,magSlots,houseAmmo,solids} from './world.mjs'
+{
+ const shooter={...spawn(1),w:5,mag:20,x:0,z:1}
+ const p={...spawn(2),w:11,mag:1,x:0,z:0,mags:{24:0,29:2}}
+ p.bag[11]=1;p.rounds[19]=10
+ const sim=createWorld(new Map([[1,shooter],[2,p]]))
+ function run(cmd,ticks=0){
+  sim.tick(p,{cmd})
+  for(let i=0;i<ticks;i++)sim.tick(p,{})
+ }
+ run(524,4)
+ assert.equal(p.mags[24],0);assert.equal(p.rounds[19],10)
+ p.rounds[18]=7
+ run(524,12);run(500)
+ assert.equal(p.mags[24],3);assert.equal(p.rounds[18],4)
+ run(624,4);run(500)
+ assert.equal(p.mags[24],2);assert.equal(p.rounds[18],5)
+ run(524,20)
+ run(729,33)
+ assert.equal(p.mag,2);assert.equal(p.mags[29],1)
+ sim.tick(p,{r:true});run(undefined,33)
+ assert.equal(p.mag,7);assert.equal(p.mags[24],2)
+ run(224)
+ let drop=sim.snapshot().drops[0]
+ assert.deepEqual(drop.items,[[24,2]])
+ sim.tick(p,{transfer:{take:drop.id,slot:24}})
+ assert.equal(p.mags[24],2)
+ for(let i=0;i<6;i++)sim.tick(shooter,{hold:true,a:Math.PI})
+ assert.ok(p.dead)
+ drop=sim.snapshot().drops.find(d=>d.pack)
+ assert.deepEqual(drop.items,[[11,7],[19,10],[24,2],[29,1]])
+ sim.tick(shooter,{transfer:{take:drop.id,slot:0}})
+ assert.deepEqual(shooter.mags,{24:2,29:1})
+ assert.equal(shooter.rounds[19],10)
+}
+{
+ function loss(w,distance,armor=false,barriers=[]){
+  const shooter={...spawn(1),x:0,z:distance,w,mag:1}
+  const victim={...spawn(2),x:0,z:0,worn:[false,armor],protection:[0,100]}
+  const size=solids.length
+  for(const [z,depth,kind] of barriers)solids.push([0,z,2,depth,3,0,kind])
+  const sim=createWorld(new Map([[1,shooter],[2,victim]]))
+  sim.tick(shooter,{a:Math.PI,pitch:Math.atan2(.72,distance),f:true})
+  solids.length=size
+  return 100-victim.hp
+ }
+ const wood=[2,.78,'wood'],wall=[2,.2,'plaster']
+ assert.equal(loss(11,5,false,[wood]),0)
+ assert.equal(loss(15,5,false,[[2,.25,'wall']]),0)
+ assert.equal(loss(15,5,false,[wall,[3,.2,'plaster']]),0)
+ assert.ok(loss(15,5,false,[wall])>0)
+ assert.ok(loss(5,5,false,[wood])>0&&loss(5,5,false,[wood])<loss(5,5))
+ assert.ok(loss(5,5,true,[wood])<loss(5,5,false,[wood]))
+ assert.ok(loss(15,5,true)/loss(15,5)>loss(11,5,true)/loss(11,5))
+ assert.ok(loss(11,35)>0&&loss(11,35)<loss(11,5))
+}
+console.log('OK: caliber isolation, packing, swaps, loot conservation, armor, cover and range')
 for(const w of [11,12,13,14,15]){
- const a={...spawn(1),w,mag:1,reserve:12,x:0,z:0}
+ const a={...spawn(1),w,mag:1,x:0,z:0}
  a.bag[w]=1
+ const [slot]=magSlots(w)
+ if(slot)a.mags[slot]=Math.min(12,guns[w].capacity)
+ else a.rounds[guns[w].ammo]=12
  const sim=createWorld(new Map([[1,a]]))
  sim.tick(a,{f:true})
  assert.equal(a.mag,0)
@@ -64,7 +123,7 @@ for(let n=0;n<300;n++)world.update()
 assert.equal(bird.dead,0)
 console.log('OK: 9 interiors, pickups, jump, crouch, wall, combat, respawns, tumbleweed')
 {
- const player={...spawn(1),bag:[0,0,0,4,7,18],w:5,mag:18,reserve:12}
+ const player={...spawn(1),bag:[0,0,0,4,7,18],w:5,mag:18}
  const sim=createWorld(new Map([[1,player]]))
  sim.tick(player,{cmd:3})
  assert.ok(player.stowing)
@@ -90,24 +149,34 @@ for(const i of [3,6,7]){
  while(a.swap)sim.tick(a,{})
  a.x=b.x
  sim.tick(a,{e:true});sim.tick(b,{e:true})
- assert.equal(a.reserve,12);assert.equal(b.reserve,0)
+ const ammo=houseAmmo[i],[slot]=magSlots(a.w)
+ assert.equal(a.rounds[ammo],12);assert.equal(b.rounds[ammo],0)
  assert.equal(sim.snapshot().ammo[i],true)
  sim.tick(a,{f:true})
  assert.equal(a.mag,capacity-1)
+ if(slot){
+  sim.tick(a,{r:true});assert.equal(a.reload,0)
+  a.rounds[ammo]=capacity
+  sim.tick(a,{cmd:500+slot});for(let j=0;j<capacity*4;j++)sim.tick(a,{})
+  assert.equal(a.mags[slot],capacity);assert.equal(a.rounds[ammo],0)
+ }
  sim.tick(a,{r:true})
  assert.equal(a.reload,ticks)
  for(let n=0;n<ticks;n++)sim.tick(a,{f:true})
- assert.equal(a.mag,capacity);assert.equal(a.reserve,11)
+ assert.equal(a.mag,capacity)
+ if(slot)assert.equal(a.mags[slot],capacity-1)
+ else assert.equal(a.rounds[ammo],11)
  for(let n=0;n<capacity+2;n++){
  sim.tick(a,{f:true})
  for(let k=0;k<20;k++)sim.tick(a,{})
  }
  assert.equal(a.mag,0)
  assert.equal(sim.snapshot().events.length,capacity+1)
- a.reserve=3
+ if(slot)a.mags[slot]=3
+ else a.rounds[ammo]=3
  sim.tick(a,{r:true})
  for(let n=0;n<ticks;n++)sim.tick(a,{})
- assert.equal(a.mag,3);assert.equal(a.reserve,0)
+ assert.equal(a.mag,3);assert.equal(a.rounds[ammo],0)
  for(let n=0;n<500;n++)sim.update()
  assert.equal(sim.snapshot().ammo[i],false)
 }
@@ -184,7 +253,7 @@ for(let n=0;n<40;n++)sim.tick(hero,{})
 assert.equal(hero.hp,87);assert.deepEqual(hero.med,[0,0,0])
 console.log('OK: inventory, switching, medical items, treatment and magazine retention')
 {
- const a={...spawn(1),x:0,z:0,w:4,mag:5,bag:[0,0,null,null,5,null],reserve:29,med:[0,2,1]}
+ const a={...spawn(1),x:0,z:0,w:4,mag:5,bag:[0,0,null,null,5,null],rounds:{...spawn(1).rounds,8:29},med:[0,2,1]}
  const b={...spawn(2),x:0,z:1.2,w:5,mag:20,bag:[0,null,null,null,null,20]}
  const c={...spawn(3),x:25,z:25}
  const game=createWorld(new Map([[1,a],[2,b],[3,c]]))
@@ -194,9 +263,9 @@ console.log('OK: inventory, switching, medical items, treatment and magazine ret
  const transfer={take:items()[0].id,slot:4}
  game.tick(c,{transfer});assert.equal(c.w,0)
  game.tick(a,{transfer});assert.equal(a.mag,5);assert.equal(items().length,0)
- game.tick(a,{cmd:18});assert.equal(a.reserve,17)
+ game.tick(a,{cmd:18});assert.equal(a.rounds[8],17)
  game.tick(a,{transfer:{take:items()[0].id,slot:8}})
- assert.equal(a.reserve,29)
+ assert.equal(a.rounds[8],29)
  for(let k=0;k<5;k++)game.tick(b,{a:Math.PI,hold:true})
  assert.equal(b.mag,18);assert.ok(a.dead);assert.equal(a.holes,1)
  const pack=items()[0];assert.ok(pack.pack)
@@ -205,14 +274,14 @@ console.log('OK: inventory, switching, medical items, treatment and magazine ret
  game.tick(b,{transfer:{take:pack.id,slot:6}})
  game.tick(c,{transfer:{take:pack.id,slot:6}})
  assert.equal(b.med[1],2);assert.equal(c.med[1],0)
- c.reserve=70
+ c.rounds[8]=70
  game.tick(c,{transfer:{take:pack.id,slot:0}})
- assert.equal(c.reserve,72);assert.equal(c.bag[4],5)
+ assert.equal(c.rounds[8],72);assert.equal(c.bag[4],5)
  assert.deepEqual(items()[0].items,[[8,27]])
  game.tick(b,{transfer:{take:pack.id,slot:0}})
  assert.equal(items().length,0)
  for(let n=0;n<75;n++)game.tick(a,{})
- assert.deepEqual(a.bag,spawn(1).bag);assert.equal(a.reserve,0)
+ assert.deepEqual(a.bag,spawn(1).bag);assert.equal(a.rounds[8],0)
  Object.assign(c,{w:3,mag:6})
  for(let n=0;n<15;n++)game.tick(c,{hold:true})
  assert.equal(c.mag,6)
@@ -225,7 +294,7 @@ for(const [kit,expected] of [
  [{},[]],
  [{w:3,mag:0,bag:[0,null,null,0,null,null]},[[3,0]]],
  [{w:0,bag:[0,0,null,4,null,null]},[[1,0],[3,4]]],
- [{reserve:9,med:[0,0,1]},[[7,1],[8,9]]]
+ [{rounds:{...spawn(1).rounds,8:9},med:[0,0,1]},[[7,1],[8,9]]]
 ]){
  const a={...spawn(1),x:0,z:0,w:4,mag:8}
  const b={...spawn(2),x:0,z:-1.6,...kit}
@@ -319,7 +388,7 @@ console.log('OK: town elevation, four roads, outer limits, slopes and landing')
   for(let k=1;k<=8;k++)sim.tick(p,{cmd:20+k})
   assert.deepEqual(p.bag.slice(1,6),[0,0,6,8,20])
   assert.deepEqual(p.med.slice(1),[1,1])
-  assert.equal(p.reserve,12)
+  assert.equal(p.rounds[8],12)
   assert.deepEqual(sim.snapshot().stock[p.id].slice(1,11),[0,0,0,0,0,2,3,60,1,1])
   for(let k=11;k<=15;k++){
    sim.tick(p,{cmd:300+k})
@@ -333,9 +402,9 @@ console.log('OK: town elevation, four roads, outer limits, slopes and landing')
  Object.assign(b,{x:a.x,z:a.z})
  sim.tick(b,{cmd:27})
  assert.equal(b.med[2],1)
- a.reserve=70
+ a.rounds[8]=70
  sim.tick(a,{cmd:28})
- assert.equal(a.reserve,72)
+ assert.equal(a.rounds[8],72)
  assert.equal(sim.snapshot().stock[1][8],58)
  for(const p of [a,b])Object.assign(p,{x:depot[0]-1.2,z:depot[1]})
  sim.tick(a,{cmd:35});sim.tick(b,{cmd:35})

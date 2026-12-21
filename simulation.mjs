@@ -1,10 +1,14 @@
-import {isWeapon,captureTicks,inZone,stockLimit,station,villas,edge,elevation,houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
+import {calibers,houseAmmo,magGun,magSlots,freeMag,bestMag,isWeapon,captureTicks,inZone,stockLimit,station,villas,edge,elevation,houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
 import {Box3,Vector3,Ray} from 'three'
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function spawn(id){
  const home=villas.find(v=>v.id===id)
  const [x,z]=home?home.point(0,-4):[((id-1)%5-2)*1.6,Math.floor((id-1)/5)*2]
- return {id,x,z,a:home?.angle??Math.PI,y:0,v:0,c:false,hp:100,protection:[0,0],worn:[false,false],w:0,swap:0,stowing:false,queued:null,delay:0,dead:0,mag:0,reserve:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,...Array(15).fill(null)],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
+ return {id,x,z,a:home?.angle??Math.PI,y:0,v:0,c:false,hp:100,protection:[0,0],worn:[false,false],w:0,swap:0,stowing:false,queued:null,delay:0,dead:0,mag:0,rounds:Object.fromEntries(Object.keys(calibers).map(k=>[k,0])),mags:{},packing:0,packTicks:0,exchange:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,...Array(15).fill(null)],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
+}
+function starterMag(p,w){
+ const [a,b]=magSlots(w)
+ if(a&&p.mags[a]==null&&p.mags[b]==null)p.mags[a]=0
 }
 function draw(p,w){
  p.bag[p.w]=p.mag
@@ -31,7 +35,11 @@ export function move(p,dx,dz,r=.33){
  }
 }
 let obstacles=[]
-const buildObstacles=()=>solids.map(([x,z,w,d,h,b=0])=>new Box3(new Vector3(x-w/2,b,z-d/2),new Vector3(x+w/2,h,z+d/2)))
+const buildObstacles=()=>solids.map(([x,z,w,d,h,b=0,kind])=>{
+ const box=new Box3(new Vector3(x-w/2,b,z-d/2),new Vector3(x+w/2,h,z+d/2))
+ box.resistance=kind==='wood'?.41:kind==='plaster'?2.9:Infinity
+ return box
+})
 const zones=[
  [1,0,1.61,0,.49,.5,.5],[2,0,1.03,0,.65,.68,.44],
  ...[-1,1].flatMap(s=>[[4,s*.41,1,0,.21,.69,.32],[8,s*.17,.35,0,.29,.7,.34]])
@@ -40,7 +48,19 @@ function trace(p,a,pitch,targets){
  const ray=new Ray(new Vector3(p.x,eye(p),p.z),new Vector3(Math.sin(a),-Math.tan(pitch),Math.cos(a)).normalize())
  const point=new Vector3(),box=new Box3(),up=new Vector3(0,1,0)
  let range=p.w===15?110:45,target,zone=0,side=1
- for(const b of obstacles)if(ray.intersectBox(b,point))range=Math.min(range,point.distanceTo(ray.origin))
+ const spec=guns[p.w],cover=[]
+ for(const b of obstacles){
+  if(!ray.intersectBox(b,point))continue
+  const entry=b.containsPoint(ray.origin)?0:point.distanceTo(ray.origin)
+  if(entry>=range)continue
+  if(!spec||!Number.isFinite(b.resistance)){range=entry;continue}
+  let exit=Infinity
+  for(const key of ['x','y','z']){
+   const dir=ray.direction[key]
+   if(dir)exit=Math.min(exit,((dir>0?b.max:b.min)[key]-ray.origin[key])/dir)
+  }
+  cover.push({entry,cost:.08+b.resistance*(exit-entry)})
+ }
  for(let d=.2;d<range;d+=.2){
  ray.at(d,point)
  if(point.y<elevation(point.x,point.z)){range=d;break}
@@ -58,7 +78,19 @@ function trace(p,a,pitch,targets){
  if(distance<range){range=distance;target=q;zone=part;side=Math.sign(x||point.x)||1}
  }
  }
- return {range:range*Math.cos(pitch),target,zone,side}
+ let scale=1,pen=spec?.pen||0
+ if(spec){
+  const falloff=d=>1-(1-spec.minimum)*Math.min(1,Math.max(0,d-spec.near)/((p.w===15?110:45)-spec.near))
+  for(const {entry,cost} of cover.sort((a,b)=>a.entry-b.entry)){
+   if(entry>=range)break
+   if(cost>=pen*falloff(entry)){target=undefined;range=entry;break}
+   scale*=1-.72*cost/pen
+   pen-=cost
+  }
+  scale*=falloff(range)
+  pen*=falloff(range)
+ }
+ return {range:range*Math.cos(pitch),target,zone,side,scale,pen}
 }
 // Routes use villa-local metres. Each civilian can retrace the route home.
 function household(v){
@@ -148,7 +180,7 @@ export function createWorld(players){
   const at=station(p)
   if(at===null||!stock[p.id]||k<1||k>=stockLimit.length||p.reload||!stock[at][k])return
   const source=stock[at],home=stock[p.id]
-  let amount=Math.min(source[k],k===8?ammoAmount:1)
+  let amount=Math.min(source[k],calibers[k]?ammoAmount:1)
   if(ship){
    if(at!==0)return
    amount=Math.min(amount,stockLimit[k]-home[k])
@@ -158,11 +190,16 @@ export function createWorld(players){
    p.protection[k-9]=100
   }else if(isWeapon(k)){
    if(p.bag[k]!=null)return
+   starterMag(p,k)
    p.bag[k]=guns[k]?.capacity||0
    equip(p,k)
-  }else if(k===8){
-   amount=Math.min(amount,maxReserve-p.reserve)
-   p.reserve+=amount
+  }else if(calibers[k]){
+   amount=Math.min(amount,maxReserve-p.rounds[k])
+   p.rounds[k]+=amount
+  }else if(magGun(k)){
+   const slot=freeMag(p,magGun(k))
+   if(!slot)return
+   p.mags[slot]=guns[magGun(k)].capacity
   }else p.med[k-5]++
   source[k]-=amount
   if(amount)p.gesture=10
@@ -171,16 +208,18 @@ export function createWorld(players){
  let serial=0
  function release(p,slot=0){
  const items=[]
- for(let k=1;k<stockLimit.length;k++){
+ for(let k=1;k<=31;k++){
  if(slot&&slot!==k)continue
  if(isWeapon(k)){
  if(p.bag[k]==null&&p.w!==k)continue
  items.push([k,p.w===k?p.mag:p.bag[k]])
  if(p.w===k){draw(p,0);p.queued=null}
  p.bag[k]=null
- }else if(k===8){
- const n=slot?Math.min(ammoAmount,p.reserve):p.reserve
- if(n){items.push([k,n]);p.reserve-=n}
+ }else if(calibers[k]){
+ const n=slot?Math.min(ammoAmount,p.rounds[k]):p.rounds[k]
+ if(n){items.push([k,n]);p.rounds[k]-=n}
+ }else if(magGun(k)){
+ if(p.mags[k]!=null){items.push([k,p.mags[k]]);delete p.mags[k]}
  }else if(k===9||k===10){
  const i=k-9
  if(p.protection[i])items.push([k,p.protection[i]])
@@ -208,9 +247,13 @@ export function createWorld(players){
  if(p.bag[k]!=null)return true
  p.bag[k]=n
  if(!d.pack||!p.w)equip(p,k)
- }else if(k===8){
- const count=Math.min(maxReserve-p.reserve,n)
- p.reserve+=count
+ }else if(magGun(k)){
+ const dest=freeMag(p,magGun(k))
+ if(!dest)return true
+ p.mags[dest]=n
+ }else if(calibers[k]){
+ const count=Math.min(maxReserve-p.rounds[k],n)
+ p.rounds[k]+=count
  if(n>count){d.items[index][1]-=count;return true}
  }else if(k===9||k===10){
  if(p.protection[k-9])return true
@@ -223,14 +266,24 @@ export function createWorld(players){
  }
  const loot=houses.map(()=>0),ammo=houses.map(()=>0),medical=houses.map(()=>0),events=[]
  const objects=Array.from({length:18},(_,i)=>({x:(i%6-2.5)*1.5,z:i<12?-4-i*1.35:3+(i-12)*3,a:i*2.4,dead:0,vx:0,vz:0}))
- function hurt(p,damage,zone){
+ function hurt(p,damage,zone,pen=0){
  const i=zone-1
  if((zone===1||zone===2)&&p.worn[i]){
- const blocked=Math.min(p.protection[i],Math.round(damage*.5))
- damage-=blocked;p.protection[i]-=blocked
+ const bypass=Math.max(0,Math.min(.9,(pen-.18)*1.12))
+ const absorbed=Math.min(p.protection[i],Math.round(damage*.5*(1-bypass)))
+ damage-=absorbed
+ p.protection[i]=Math.max(0,p.protection[i]-absorbed-Math.round(damage*bypass*.28))
  if(!p.protection[i])p.worn[i]=false
  }
  p.hp=Math.max(0,p.hp-damage)
+ }
+ function packRound(p){
+ const slot=Math.abs(p.packing),spec=guns[magGun(slot)],dir=Math.sign(p.packing)
+ if(!spec||p.mags[slot]==null)return false
+ const loose=p.rounds[spec.ammo]
+ if(dir>0?(!loose||p.mags[slot]>=spec.capacity):(!p.mags[slot]||loose>=maxReserve))return false
+ p.rounds[spec.ammo]-=dir;p.mags[slot]+=dir;p.gesture=5
+ return true
  }
  function tick(p,input){
  if(clans.get(p.id)?.out){p.dead=1;p.hp=0;return}
@@ -273,9 +326,32 @@ export function createWorld(players){
  return
  }
  const cmd=input.cmd
- if(Number.isInteger(cmd)&&cmd>=111&&cmd<=415){
+ if(p.packing){
+ if(cmd===500||f||r){p.packing=0;return}
+ if(!--p.packTicks){
+ const slot=Math.abs(p.packing),spec=guns[magGun(slot)]
+ if(!packRound(p)||(p.packing>0?(p.mags[slot]===spec.capacity||!p.rounds[spec.ammo]):(!p.mags[slot]||p.rounds[spec.ammo]===maxReserve)))p.packing=0
+ p.packTicks=4
+ }
+ return
+ }
+ if(Number.isInteger(cmd)&&cmd>=500&&cmd<800){
+ const k=cmd%100,w=magGun(k)
+ if(!w||p.reload||p.swap||p.mags[k]==null)return
+ if(cmd>=700){
+ if(p.w===w&&p.mags[k]>0){p.exchange=k;p.reload=guns[w].ticks}
+ }else{p.packing=cmd<600?k:-k;p.packTicks=4}
+ return
+ }
+ if(Number.isInteger(cmd)&&cmd>=111&&cmd<=426){
  const action=Math.floor(cmd/100),k=cmd%100
- if(k<11||!isWeapon(k))return
+ if(k<11||k>31)return
+ if(!isWeapon(k)){
+ if(!calibers[k]&&!magGun(k))return
+ if(action===2&&!p.reload)release(p,k)
+ if(action===3||action===4)supply(p,k,action===4)
+ return
+ }
  if(action===1&&p.bag[k]!=null)equip(p,k)
  if(action===2)release(p,k)
  if(action===3||action===4)supply(p,k,action===4)
@@ -306,10 +382,12 @@ export function createWorld(players){
  if(item?.med){
  p.med[supplies[item.i]]++;medical[item.i]=500
  }else if(item?.box){
- p.reserve=Math.min(maxReserve,p.reserve+ammoAmount)
+ const k=houseAmmo[item.i]
+ p.rounds[k]=Math.min(maxReserve,p.rounds[k]+ammoAmount)
  ammo[item.i]=500
  }else if(item){
  const w=gear[item.i];loot[item.i]=500
+ starterMag(p,w)
  p.bag[p.w]=p.mag
  p.bag[w]=guns[w]?.capacity||0
  if(w===p.w){p.mag=p.bag[w];p.reload=0}
@@ -321,13 +399,24 @@ export function createWorld(players){
  if(p.reload&&p.w===13&&p.mag&&f&&!p.delay)p.reload=0
  if(p.reload){
  if(!--p.reload){
- const count=Math.min(p.w===13?1:spec.capacity-p.mag,p.reserve)
- p.mag+=count;p.reserve-=count;p.bag[p.w]=p.mag
- if(p.w===13&&p.mag<spec.capacity&&p.reserve)p.reload=spec.ticks
+ if(magSlots(p.w).length){
+ const slot=p.exchange
+ if(magGun(slot)===p.w&&p.mags[slot]!=null)[p.mag,p.mags[slot]]=[p.mags[slot],p.mag]
+ p.exchange=0
+ }else{
+ const count=Math.min(p.w===13?1:spec.capacity-p.mag,p.rounds[spec.ammo])
+ p.mag+=count;p.rounds[spec.ammo]-=count
+ if(p.w===13&&p.mag<spec.capacity&&p.rounds[spec.ammo])p.reload=spec.ticks
+ }
+ p.bag[p.w]=p.mag
  }
  return
  }
- if(r&&spec&&p.mag<spec.capacity&&p.reserve){p.reload=spec.ticks;return}
+ if(r&&spec&&p.mag<spec.capacity){
+ p.exchange=bestMag(p)||0
+ if(magSlots(p.w).length?p.exchange:p.rounds[spec.ammo])p.reload=spec.ticks
+ return
+ }
  if((!f&&!(input.hold&&spec?.auto))||p.delay)return
  const gun=p.w>=3
  if(gun){if(!p.mag)return;p.mag--;p.bag[p.w]=p.mag}
@@ -343,13 +432,17 @@ export function createWorld(players){
  if(!j)range=hit.range
  if(!hit.target)continue
  if(!hits.has(hit.target))hits.set(hit.target,{...hit,damage:0})
- hits.get(hit.target).damage+=spec.damage
+ hits.get(hit.target).damage+=spec.damage*hit.scale
  }
  for(const hit of hits.values())resolveHit(hit)
  if(!hits.size)resolveHit({range,zone,side})
  return
  }
- if(gun)({range,target,zone,side}=trace(p,a,pitch,targets))
+ if(gun){
+ const hit=trace(p,a,pitch,targets)
+ resolveHit({...hit,damage:damage*hit.scale})
+ return
+ }
  else for(const q of targets){
  if(q===p||q.dead)continue
  const dx=q.x-p.x,dz=q.z-p.z,d=dist(p,q)
@@ -364,12 +457,12 @@ export function createWorld(players){
  target=q;range=d
  }
  resolveHit({range,target,zone,side,damage})
- function resolveHit({range,target,zone,side,damage}){
+ function resolveHit({range,target,zone,side,damage,pen}){
  if(target?.guard){
   target.hp-=Math.round(damage*(zone===1?1.8:1))
   if(target.hp<=0)target.dead=competitive?-1:750
  }else if(target?.id){
- hurt(target,Math.round(damage*({1:1.8,2:1,4:.65,8:.7}[zone])),zone)
+ hurt(target,Math.round(damage*({1:1.8,2:1,4:.65,8:.7}[zone])),zone,pen)
  target.wounds|=zone
  if(p.w){
  if(gun)target.holes|=zone

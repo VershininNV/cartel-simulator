@@ -96,14 +96,27 @@ body:has(#watch:not([hidden])) :is(footer,#voiceLine,#hurt,output){display:none}
 <button id="helm"></button><button id="vest"></button><button id="hands"></button>
 <small>↔　Вращай мышью</small></div>
 <nav id="modes"></nav></div>
-<div class="column"><h3>02　Оружие на персонаже</h3><div id="belt"></div><h3>03　Рюкзак</h3><div id="slots"></div>
+<div class="column"><h3>02　Оружие на персонаже</h3><div id="belt"></div>
+<h3>03　Боезапас</h3><div id="ammoPanel"></div>
+<h3>04　Рюкзак</h3><div id="slots"></div>
 <nav><button id="discard" aria-pressed="false">Выбросить предмет</button><span id="dropHelp"></span></nav>
-<h3>04　Рядом и обыск</h3><div id="nearby"></div></div></div>
+<h3>05　Рядом и обыск</h3><div id="nearby"></div></div></div>
 <nav><button id="giveUp">Сдаться</button><span id="giveInfo"></span></nav></article></div>
 <style>
 #bag article{width:min(1140px,93vw);box-sizing:border-box;padding:18px 22px;background:#102022fa;border:1px solid #ffffff24}
 .loadout{display:grid;grid-template-columns:45% 1fr;gap:22px}
 .loadout .column{min-width:0}
+#ammoPanel{max-height:31vh;overflow:auto;scrollbar-color:#b79351 #192e2d;font-size:12px}
+#ammoPanel>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 8px;background:#1a3030;border-bottom:1px solid #ffffff12}
+#ammoPanel>div:first-child{background:#374037;color:#ffd583;justify-content:space-between}
+#ammoPanel span{color:#c4cfc5;padding:3px 5px;background:#122423;border-radius:4px}
+#ammoPanel span.match{color:#ffd583;outline:1px solid #d59f4f}
+#ammoPanel img{width:34px;height:32px;object-fit:cover}
+#ammoPanel progress{width:49px;accent-color:#e6b461}
+#bag #ammoPanel button{font-size:11px;padding:6px 8px;border-radius:6px}
+#supply{width:min(920px,94vw);max-height:92vh;overflow:auto}
+#stockGrid img{height:clamp(34px,6vh,66px)}
+@media(min-width:851px){.loadout .column:last-child{max-height:73vh;overflow:auto;padding-right:6px;scrollbar-color:#b79351 #192e2d}}
 .loadout h3{margin:14px 0 9px;border-bottom:1px solid #ffffff24;padding-bottom:7px;text-transform:uppercase;letter-spacing:2px;color:#edbc70;font:bold 12px Arial}
 #fitting{height:clamp(345px,55vh,620px);position:relative;background:radial-gradient(ellipse at 50% 43%,#51605a,#1b3333 65%,#14292a);border-radius:10px;overflow:hidden}
 #portrait{width:100%;height:100%;cursor:grab;touch-action:none;display:block}

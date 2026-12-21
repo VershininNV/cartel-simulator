@@ -15,6 +15,23 @@ export const isWeapon=k=>weaponIds.includes(k)
 export const treatment=['','Аптечка','Бинт']
 export const supplies=[2,1,2,1,2,1,2,1,2]
 export const ammoAmount=12,maxReserve=72
+// Inventory IDs 8 and 16–21 are loose rounds. 22–26 and 27–31 are spare slots.
+export const calibers={8:'.357 Magnum',16:'5,45×39',17:'7,62×39',18:'.45 ACP',19:'9×19',20:'12 кал.',21:'7,62×54R'}
+export const magWeapons=[4,5,11,12,15]
+export const magGun=k=>k>=22&&k<=31?magWeapons[(k-22)%5]:undefined
+export function magSlots(w){
+ const i=magWeapons.indexOf(w)
+ return i<0?[]:[22+i,27+i]
+}
+export const freeMag=(p,w)=>magSlots(w).find(k=>p.mags[k]==null)
+export const bestMag=p=>magSlots(p.w).filter(k=>p.mags[k]>p.mag).sort((a,b)=>p.mags[b]-p.mags[a])[0]
+export const houseAmmo=[18,19,16,8,20,8,16,17,21]
+// Game balance values: ammo ID, full damage range, minimum multiplier, penetration.
+for(const [w,ammo,near,minimum,pen] of [
+ [3,8,9,.49,.18],[4,16,15,.53,.62],[5,17,19,.61,.74],
+ [11,18,8,.38,.15],[12,19,6,.29,.12],[13,20,5,.12,.08],
+ [14,20,3,.08,.05],[15,21,36,.69,.94]
+])Object.assign(guns[w],{ammo,near,minimum,pen})
 export function withinReach(p,d){
  if(Math.hypot(p.x-d.x,p.z-d.z)>2||Math.abs(p.y-d.y)>1.3)return false
  for(let i=1;i<16;i++){
@@ -30,14 +47,14 @@ export function pickup(p,loot,ammo,medical=[]){
  const d=Math.hypot(p.x-x,p.z-z+1.6)
  if(!loot[i]&&d<best){best=d;result={i,box:false}}
  const b=Math.hypot(p.x-x-1.08,p.z-z+1.6)
- if(!ammo[i]&&p.reserve<maxReserve&&b<best){best=b;result={i,box:true}}
+ if(!ammo[i]&&p.rounds[houseAmmo[i]]<maxReserve&&b<best){best=b;result={i,box:true}}
  const m=Math.hypot(p.x-x+1.08,p.z-z+1.6)
  if(!medical[i]&&m<best){best=m;result={i,med:supplies[i]}}
  })
  return result
 }
 export const names=['Кулаки','Нож «Звезда»','Мачете','Револьвер','АКСУ','Золотой АК',,,,,,'Colt M1911','Micro Uzi','Remington 870','Обрез','СВД']
-export const stockLimit=[0,1,1,1,1,1,3,4,72,1,1,1,1,1,1,1]
+export const stockLimit=[0,1,1,1,1,1,3,4,72,1,1,1,1,1,1,1,72,72,72,72,72,72,2,2,2,2,2]
 export const depot=[7,6]
 export const captureRadius=2.8,captureTicks=250
 export function inZone(p,v){
@@ -60,9 +77,9 @@ export const eye=p=>p.y+(p.c?1.13:1.72)
 export const solids=[[...depot,1.2,3,.94]]
 for(const [i,[x,z]] of houses.entries()){
  if(i%2)solids.push([x+2,z,1.52,1.52,5.9,4.1])
- solids.push([x,z-2.9,8,.2,4],[x,z-1.6,2.7,.8,.94],[x+2.5,z+4.85,.78,.78,.79],[x+1.65,z+4.85,.78,.78,1.58],[x-2.14,z+4.95,.85,.85,.6])
+ solids.push([x,z-2.9,8,.2,4,0,'plaster'],[x,z-1.6,2.7,.8,.94,0,'wood'],[x+2.5,z+4.85,.78,.78,.79,0,'wood'],[x+1.65,z+4.85,.78,.78,1.58,0,'wood'],[x-2.14,z+4.95,.85,.85,.6,0,'wood'])
  solids.push([x,z,8.6,6.6,4.2,3.88],[x,z+3.68,6.86,1.36,2.96,2.67],[x,z+2.9,2.08,.2,3.9,2.7])
- for(const s of [-1,1])solids.push([x+s*3.9,z,.2,6,4],[x+s*2.52,z+2.9,2.96,.2,4],[x+s*3.35,z+4.26,.14,.14,2.8],[x+s*3.27,z,1,3,1.8])
+ for(const s of [-1,1])solids.push([x+s*3.9,z,.2,6,4,0,'plaster'],[x+s*2.52,z+2.9,2.96,.2,4,0,'plaster'],[x+s*3.35,z+4.26,.14,.14,2.8,0,'wood'],[x+s*3.27,z,1,3,1.8,0,'wood'])
 }
 for(const x of [-5,5])for(const z of [-6,7,-24,25])solids.push([x,z,.2,.2,5.7])
 let seed=712
@@ -111,7 +128,7 @@ export function configure(ids){
   function add(u,v,w,d,h,kind,b=0,solid=true){
    const [a,c]=point(u,v),W=dx?d:w,D=dx?w:d
    parts.push([a,c,W,D,h,kind,b])
-   if(solid)solids.push([a,c,W,D,h+b,b])
+   if(solid)solids.push([a,c,W,D,h+b,b,kind])
   }
   villas.push({id,owner:id,x,z,site,point,angle,parts})
   add(0,-11,26,.36,2.2,'wall')
