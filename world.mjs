@@ -1,6 +1,17 @@
 export const houses=[[-11,-10],[12,-12],[16,10],[-24,9],[-30,-14],[31,-8],[9,-32],[-15,28],[30,25]]
 export const gear=[1,2,4,3,1,3,4,5,1]
-export const guns={3:{capacity:6,ticks:35},4:{capacity:8,ticks:50},5:{capacity:20,ticks:55}}
+export const guns={
+ 3:{capacity:6,ticks:35,damage:34,delay:9},
+ 4:{capacity:8,ticks:50,damage:65,delay:3,auto:true},
+ 5:{capacity:20,ticks:55,damage:41,delay:4,auto:true},
+ 11:{capacity:7,ticks:33,damage:37,delay:6},
+ 12:{capacity:25,ticks:42,damage:19,delay:2,auto:true},
+ 13:{capacity:6,ticks:19,damage:13,delay:21,pellets:8,spread:.055},
+ 14:{capacity:2,ticks:53,damage:14,delay:7,pellets:9,spread:.105},
+ 15:{capacity:10,ticks:62,damage:83,delay:15}
+}
+export const weaponIds=[1,2,...Object.keys(guns).map(Number)]
+export const isWeapon=k=>weaponIds.includes(k)
 export const treatment=['','Аптечка','Бинт']
 export const supplies=[2,1,2,1,2,1,2,1,2]
 export const ammoAmount=12,maxReserve=72
@@ -25,8 +36,8 @@ export function pickup(p,loot,ammo,medical=[]){
  })
  return result
 }
-export const names=['Кулаки','Нож «Звезда»','Мачете','Револьвер','АКСУ','Золотой АК']
-export const stockLimit=[0,1,1,1,1,1,3,4,72,1,1]
+export const names=['Кулаки','Нож «Звезда»','Мачете','Револьвер','АКСУ','Золотой АК',,,,,,'Colt M1911','Micro Uzi','Remington 870','Обрез','СВД']
+export const stockLimit=[0,1,1,1,1,1,3,4,72,1,1,1,1,1,1,1]
 export const depot=[7,6]
 export const captureRadius=2.8,captureTicks=250
 export function inZone(p,v){

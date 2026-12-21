@@ -1,6 +1,6 @@
 import * as T from './three.module.js'
 import {socket,id,start,origin} from './lobby.mjs'
-import {captureRadius,captureTicks,inZone,stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
+import {weaponIds,isWeapon,captureRadius,captureTicks,inZone,stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
 import {createSky} from './sky.mjs'
 import {weapon,profile} from './models.mjs'
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.1,220)
@@ -305,22 +305,25 @@ function protectionModel(k,accent=teal){
  return g
 }
 // Bind each weapon to a rest point in body or thigh coordinates.
+const sidearm=w=>w===3||w===11
+const armorId=k=>k===9||k===10
 const mounts=[
  null,[0,-.116,-.074,.208,.64],[0,-.151,-.043,-.188,.68],
- [0,-.196,-.057,0,.81],[-1,-.314,1.278,-.32,.9],[-1,-.114,1.26,-.475,.9]
+ [0,-.196,-.057,0,.81],[-1,-.314,1.278,-.32,.9],[-1,-.114,1.26,-.475,.9],null,null,null,null,null,
+ [2,.19,-.06,.02,.84],[-1,.32,1.22,-.29,.89],[-1,.093,1.29,-.492,.87],[-1,.261,1.18,-.432,.85],[-1,-.265,1.38,-.544,.79]
 ]
 function rigActor(g){
  g.mounts=mounts.map((row,k)=>{
   if(!row)return
   const [leg,x,y,z,size]=row,slot=new T.Group()
   ;(leg<0?g:g.limbs[leg]).add(slot)
-  slot.position.set(x,y,z);slot.rotation.set(Math.PI/2,0,k===3?Math.PI:k===5?-.38:k===4?.38:0)
+  slot.position.set(x,y,z);slot.rotation.set(Math.PI/2,0,sidearm(k)?Math.PI:k===5?-.38:k===4?.38:0)
   slot.scale.setScalar(size)
-  if(k<=3){
-   const depth=[0,.6,.79,.45][k]
-   part(slot,wood,0,0,.121+depth/2,k===3?.18:.105,k===3?.32:.194,depth,anatomy.plate)
-   part(slot,0x523528,0,k===2?.041:0,.085+depth,k===3?.134:.09,.157,.102,anatomy.plate)
-   part(slot,0x523528,0,0,.168,k===3?.19:.115,k===3?.337:.18,.061,anatomy.plate)
+  if(k<=3||k===11){
+   const depth=k===11?.31:[0,.6,.79,.45][k]
+   part(slot,wood,0,0,.121+depth/2,sidearm(k)?.18:.105,sidearm(k)?.32:.194,depth,anatomy.plate)
+   part(slot,0x523528,0,k===2?.041:0,.085+depth,sidearm(k)?.134:.09,.157,.102,anatomy.plate)
+   part(slot,0x523528,0,0,.168,sidearm(k)?.19:.115,sidearm(k)?.337:.18,.061,anatomy.plate)
   }else{
    part(slot,wood,0,.041,.19,.175,.21,.084,anatomy.plate)
    part(slot,gold,0,.144,.19,.109,.024,.056)
@@ -339,7 +342,7 @@ function rigActor(g){
  g.raise=0
 }
 function syncMounts(g,p){
- for(let k=1;k<=5;k++){
+ for(const k of weaponIds){
   const slot=g.mounts[k]
   slot.visible=p.bag[k]!=null&&!p.dead
   if(!slot.visible)continue
@@ -372,6 +375,56 @@ function reloadPose(model,w,t){
  const revolver=w===3
  const lift=ramp(t,0,.15)-ramp(t,.87,1)
  const wrist=new T.Vector3(.05,-.03,.403)
+ if(w>=11){
+  const piece=name=>model.getObjectByName(name)
+  const pulse=(a,b,c,d)=>ramp(t,a,b)-ramp(t,c,d)
+  const grip=pulse(.015,.14,.86,.992)
+  const target=new T.Vector3()
+  let roll=0
+  if(w===13){
+   // Each server cycle loads one shell. The fore-end cycles after firing.
+   wrist.set(.05,-.015,.596)
+   const shell=piece('shell'),push=ramp(t,.42,.78)
+   shell.visible=t>.14&&t<.79
+   shell.position.set(-.112*(1-push),-.26*(1-ramp(t,.14,.48))+.072*push,-.085*(1-push))
+   target.set(.064-shell.position.z,-.113+shell.position.y,.197+shell.position.x)
+   roll=.42*grip
+  }else if(w===14){
+   const angle=-.8*pulse(.06,.27,.76,.939)
+   const hinge=piece('hinge'),shells=piece('shells')
+   hinge.rotation.z=angle
+   hinge.position.set(.23-.23*Math.cos(angle)+.04*Math.sin(angle),.04-.23*Math.sin(angle)-.04*Math.cos(angle),0)
+   const pull=ramp(t,.25,.388)-ramp(t,.54,.75)
+   const away=pulse(.35,.443,.49,.59)
+   shells.visible=t<.436||t>.49
+   shells.rotation.z=angle
+   shells.position.set(-.196*pull,0,-.196*away).applyQuaternion(hinge.quaternion).add(hinge.position)
+   target.set(.227,.096,0).applyQuaternion(hinge.quaternion).add(shells.position)
+   target.set(.09-target.z,target.y,target.x)
+   wrist.set(.047,-.029,.44)
+   roll=.19*grip
+  }else{
+   const colt=w===11,uzi=w===12
+   const magazine=piece('magazine')
+   const away=pulse(.14,.37,.45,.646)
+   const handle=pulse(.64,.758,.866,.975)
+   const pull=pulse(.75,.828,.833,.89)
+   magazine.visible=t<.365||t>.45
+   magazine.position.set(colt||uzi?-.042*away:.06*away,-(uzi?.436:.349)*away,-.08*away)
+   magazine.rotation.z=w===15?.12*away:0
+   const bolt=piece(colt?'slide':'bolt')
+   bolt.position.x=-(colt?.101:uzi?.152:.136)*pull
+   const handlePoint=colt?new T.Vector3(.071,.117,-.038):uzi?new T.Vector3(.032,.246,.13):new T.Vector3(.137,.088,.226)
+   handlePoint.z+=bolt.position.x
+   target.set(.074-magazine.position.z,(colt?-.239:uzi?-.313:-.161)+magazine.position.y,(w===15?.248:-.053)+magazine.position.x)
+   target.lerp(handlePoint,handle)
+   target.x+=.105*Math.sin(Math.PI*handle)
+   wrist.set(.055,-.035,colt?.012:uzi?.218:.482)
+   roll=(colt?.32:uzi?-.25:.16)*handle
+  }
+  wrist.lerp(target,grip)
+  return {wrist,lift,roll,grip}
+ }
  if(revolver){
   const swing=ramp(t,.09,.25)-ramp(t,.76,.9)
   const angle=swing*1.36
@@ -420,10 +473,18 @@ function reloadPose(model,w,t){
  wrist.lerp(target,grip)
  return {wrist,lift,roll:out*.12+handle*.33,grip}
 }
+function pumpCycle(model,pose,delay,reload){
+ const t=1-delay/21
+ const shift=reload?0:-.161*(ramp(t,.16,.45)-ramp(t,.5,.77))
+ model.getObjectByName("pump").position.x=shift
+ model.getObjectByName("bolt").position.x=shift*.69
+ pose.wrist.z+=shift
+}
 function carryPose(g,p,blend,swing,attack,aid,reload,reach){
- const w=g.w,gun=w>=3&&w<=5,long=gun&&w>=4,blade=w===1||w===2
+ const w=g.w,gun=!!guns[w],long=gun&&!sidearm(w),blade=w===1||w===2
  const item=g.item,slot=g.mounts[w]
  const pose=gun?reloadPose(item,w,reload):null
+ if(w===13)pumpCycle(item,pose,p.delay,reload)
  g.reloadProgress=reload
  const up=p.id===id?ads:p.aiming
  g.raise+=((up&&!p.swap&&!p.reload&&!p.use&&w?1:0)-g.raise)*blend
@@ -460,7 +521,7 @@ function carryPose(g,p,blend,swing,attack,aid,reload,reach){
  const right=new T.Vector3(-.415,.713,.105+.22*swing+.46*wave+.245*reach)
  const left=new T.Vector3(.415,.713,.105-.22*swing)
  if(w){
-  const grip=hand(-.012,gun?-.095:-.02,w===3?-.069:-.02)
+  const grip=hand(-.012,gun?-.095:-.02,sidearm(w)?-.069:-.02)
   const assist=long||reload?hand(...pose.wrist.toArray()):hand(.067,-.076,.016)
   // Move the gun with both hands instead of stretching the forearms.
   if(gun&&!f){
@@ -476,7 +537,7 @@ function carryPose(g,p,blend,swing,attack,aid,reload,reach){
    }
   }
   right.lerp(grip,contact)
-  if(long||w>=6||w===3)left.lerp(assist,(w===3?Math.max(a,pose.lift):1)*(1-ramp(f,0,.38)))
+  if(long||w>=6||w===3)left.lerp(assist,(sidearm(w)?Math.max(a,pose.lift):1)*(1-ramp(f,0,.38)))
  }
  bend(g.limbs[1],right,-1);bend(g.limbs[3],left,1)
 }
@@ -806,14 +867,19 @@ const racks=villas.map(v=>{
  part(rack,0x243638,0,1.81,.16,4.2,1.78,.09)
  for(let j=0;j<7;j++)part(rack,0x435454,0,1.13+j*.23,.22,4.12,.032,.04)
  const items=[]
- for(let k=1;k<=8;k++){
+ for(const k of [...weaponIds,6,7,8]){
   const model=k===8?boxes[0].clone():weapon(k)
   rack.add(model);items[k]=model
-  model.rotation.y=k<6?-Math.PI/2:0
+  model.rotation.y=isWeapon(k)?-Math.PI/2:0
   model.position.set(0,0,0)
+  const index=weaponIds.indexOf(k)
+  if(index>=0){
+   const size=new T.Box3().setFromObject(model).getSize(new T.Vector3())
+   model.scale.setScalar(Math.min(.96,.75/size.x,.41/size.y))
+  }
   const center=new T.Box3().setFromObject(model).getCenter(new T.Vector3())
-  const [a,b]=[[0,0],[-1.42,2.27],[-1.42,1.73],[-.42,2.2],[.86,2.27],[.83,1.63],[-1.3,1.15],[0,1.15],[1.3,1.15]][k]
-  model.position.set(a,b,k<6?.36:.75).sub(center)
+  const [a,b]=index>=0?[(index%5-2)*.817,index<5?2.36:1.81]:[(k-7)*1.3,1.15]
+  model.position.set(a,b,index>=0?.36:.75).sub(center)
  }
  return {rack,items}
 })
@@ -823,7 +889,7 @@ part(market,wood,0,.47,0,3,.94,1.2)
 for(let i=0;i<12;i++)part(market,i%2?teal:cream,(i-5.5)*.28,2.87,0,.28,.14,1.9)
 for(const s of [-1,1])part(market,wood,s*1.41,1.83,-.48,.13,1.83,.13)
 for(const k of [6,7,8]){
- const m=k>8?protectionModel(k):k===8?boxes[0].clone():weapon(k);m.position.set((k-7)*.85,1.15,0);market.add(m)
+ const m=armorId(k)?protectionModel(k):k===8?boxes[0].clone():weapon(k);m.position.set((k-7)*.85,1.15,0);market.add(m)
 }
 signBoard(depot[0]-.67,2.55,depot[1],-Math.PI/2,'SUMINISTROS',3.05)
 const radar=document.querySelector('#radar'),mapCtx=radar.getContext('2d')
@@ -1026,8 +1092,39 @@ function enableEffects(){
  }
  effects.resume()
 }
+// Attack pitch, low tail, noise cutoff, decay, delayed outdoor reflection.
+const reports={
+ 11:[186,65,6200,.225,.064],
+ 12:[242,92,8500,.118,.038],
+ 13:[122,36,3730,.56,.11],
+ 14:[99,30,2850,.67,.085],
+ 15:[201,45,7550,.49,.185]
+}
+function gunReport(kind,volume){
+ const [attack,tail,cut,decay,echo]=reports[kind],now=effects.currentTime
+ for(const delay of [0,echo]){
+  const start=now+delay,amp=volume*(delay?.135:.56)
+  const source=effects.createBufferSource(),filter=effects.createBiquadFilter(),gain=effects.createGain()
+  source.buffer=noise;source.loop=true
+  filter.type='lowpass'
+  filter.frequency.setValueAtTime(delay?cut*.43:cut,start)
+  filter.frequency.exponentialRampToValueAtTime(310,start+decay)
+  gain.gain.setValueAtTime(amp,start)
+  gain.gain.exponentialRampToValueAtTime(.0001,start+decay)
+  source.connect(filter).connect(gain).connect(effects.destination)
+  source.start(start);source.stop(start+decay)
+ }
+ const osc=effects.createOscillator(),env=effects.createGain()
+ osc.type=kind===12||kind===15?'triangle':'sine'
+ osc.frequency.setValueAtTime(attack,now)
+ osc.frequency.exponentialRampToValueAtTime(tail,now+decay*.38)
+ env.gain.setValueAtTime(volume*.39,now)
+ env.gain.exponentialRampToValueAtTime(.0001,now+decay*.62)
+ osc.connect(env).connect(effects.destination);osc.start(now);osc.stop(now+decay)
+}
 function sound(kind,volume=1){
  if(!effects||effects.state!=='running')return
+ if(reports[kind])return gunReport(kind,volume)
  const t=effects.currentTime,rifle=kind>=4,click=kind<3
  const duration=click?.065:rifle?.46:.28
  const source=effects.createBufferSource(),filter=effects.createBiquadFilter(),gain=effects.createGain()
@@ -1055,13 +1152,13 @@ function gripRig(w){
  rig.weapon=weapon(w);rig.add(rig.weapon)
  rig.arms=[]
  for(const side of [-1,1]){
-  const support=side===1,rifle=w===4||w===5
+  const support=side===1,rifle=!!guns[w]&&!sidearm(w)
   if(support&&(w===1||w===2))continue
   const hand=new T.Group()
   rig.add(hand)
   if(support)rig.support=hand
-  const palm=new T.Vector3(support?(rifle?.045:w?.11:.57):w>=6?-.1:-.035,
-   !w?0:w>=6?-.07:support?-.025:w<3?-.034:-.1,support&&rifle?.455:w===3?-.077:-.025)
+  const palm=new T.Vector3(support?(rifle?.045:w?.11:.57):w===6||w===7?-.1:-.035,
+   !w?0:w===6||w===7?-.07:support?-.025:w<3?-.034:-.1,support&&rifle?.455:sidearm(w)?-.077:-.025)
   const sections=[]
   function section(color,t,length,shape,width=1){
    const mesh=part(hand,color,0,0,0,width,1,width,shape)
@@ -1124,8 +1221,8 @@ function makeIcons(){
  studio.add(new T.HemisphereLight(0xfffaff,0xffd5ac,2))
  const lamp=new T.DirectionalLight(0xfff6d2,2.4);lamp.position.set(3,5,4);studio.add(lamp)
  renderer.setPixelRatio(1);renderer.setSize(400,184,false);renderer.setClearColor(0,0)
- for(let i=1;i<=10;i++){
- const model=i>8?protectionModel(i):i===8?boxes[0].clone():weapon(i);model.position.set(0,0,0);studio.add(model);model.rotation.set(-.1,i>=8?.35:-1.35,.1)
+ for(let i=1;i<stockLimit.length;i++){
+ const model=armorId(i)?protectionModel(i):i===8?boxes[0].clone():weapon(i);model.position.set(0,0,0);studio.add(model);model.rotation.set(-.1,!isWeapon(i)?.35:-1.35,.1)
  const bounds=new T.Box3().setFromObject(model),size=bounds.getSize(new T.Vector3())
  model.position.sub(bounds.getCenter(new T.Vector3()))
  lens.position.z=5;lens.zoom=Math.min(1.86/size.x,.84/size.y,3);lens.updateProjectionMatrix()
@@ -1138,9 +1235,10 @@ makeIcons()
 bakeTown()
 const sky=createSky(scene,ambient,sun,part,stone,houses)
 const clockOrigin=origin
-const slotButtons=Array.from({length:8},(_,i)=>{
- const b=document.createElement('button');(i>=1&&i<=5?document.querySelector('#belt'):slots).append(b)
- b.innerHTML='<b>'+i+'　'+(names[i]||treatment[i-5])+'</b>'+(i?'<img alt="" src="'+previewImages[i]+'">':'<div style="font-size:38px;text-align:center;padding:12px">✊</div>')+'<span></span>'
+const slotButtons=Array.from({length:stockLimit.length},(_,i)=>{
+ if(i>=8&&!isWeapon(i))return null
+ const b=document.createElement('button');(isWeapon(i)?document.querySelector('#belt'):slots).append(b)
+ b.innerHTML='<b>'+(i>=11?'⇧'+(i-10):i)+'　'+(names[i]||treatment[i-5])+'</b>'+(i?'<img alt="" src="'+previewImages[i]+'">':'<div style="font-size:38px;text-align:center;padding:12px">✊</div>')+'<span></span>'
  b.onclick=()=>choose(i)
  return b
 })
@@ -1154,10 +1252,10 @@ const ground=new Map()
 const itemName=k=>({9:'Шлем',10:'Бронежилет'})[k]||names[k]||treatment[k-5]||'Патроны'
 const supply=document.querySelector('#supply'),carry=document.querySelector('#carry'),ship=document.querySelector('#ship')
 let supplyData,shipping=false
-const stockTiles=Array.from({length:10},(_,i)=>{
+const stockTiles=Array.from({length:stockLimit.length-1},(_,i)=>{
  const k=i+1,b=document.createElement('button')
  b.innerHTML='<b>'+itemName(k)+'</b><img alt="" src="'+previewImages[k]+'"><span></span><span></span>'
- b.onclick=()=>{send((shipping?30:20)+k);b.disabled=true}
+ b.onclick=()=>{send((k>=11?(shipping?400:300):(shipping?30:20))+k);b.disabled=true}
  document.querySelector('#stockGrid').append(b)
  return b
 })
@@ -1171,8 +1269,8 @@ function renderStock(){
  carry.setAttribute('aria-pressed',String(!shipping));ship.setAttribute('aria-pressed',String(shipping))
  document.querySelector('#stockHelp').textContent=me.reload?'Идёт перезарядка':me.time?'Идёт лечение':shipping?'Выбери предмет для отправки на виллу.':'Выбери предмет, чтобы взять его. Патроны выдаются по 12.'
  stockTiles.forEach((b,i)=>{
-  const k=i+1,n=stock[at][k],have=shipping?stock[id][k]:k>8?Number(!!me.protection[k-9]):k===8?me.reserve:k>=6?me.med[k-5]:Number(me.bag[k]!=null)
-  const full=shipping?have>=stockLimit[k]:k===8?have>=maxReserve:(k<=5||k>8)&&have>0
+  const k=i+1,n=stock[at][k],have=shipping?stock[id][k]:armorId(k)?Number(!!me.protection[k-9]):k===8?me.reserve:!isWeapon(k)?me.med[k-5]:Number(me.bag[k]!=null)
+  const full=shipping?have>=stockLimit[k]:k===8?have>=maxReserve:(isWeapon(k)||armorId(k))&&have>0
   b.disabled=!n||full||!!me.time||!!me.reload
   const count='На складе · '+n,dest=(shipping?'На вилле · ':'С собой · ')+have
   if(b.children[2].textContent!==count)b.children[2].textContent=count
@@ -1197,7 +1295,7 @@ function groundModel(d){
  }
  part(g,ink,0,.65,0,.28,.08,.08)
  }else{
- const k=d.items[0][0],m=k===8?boxes[0].clone():weapon(k)
+ const k=d.items[0][0],m=armorId(k)?protectionModel(k):k===8?boxes[0].clone():weapon(k)
  m.visible=true;m.position.set(0,.23,0);m.rotation.y=1.3;g.add(m)
  }
  const ring=new T.Mesh(new T.RingGeometry(.44,.475,24),groundRing)
@@ -1231,10 +1329,10 @@ function syncGround(list,p){
  nearby.append(btn)
  }
  for(const [k,n] of d.items){
- const duplicate=k>8?!!p.protection[k-9]:k<=5&&p.bag[k]!=null
- take(k,itemName(k)+(k>8?' · '+n+'%':k>=6?' × '+n:guns[k]?' · '+n+' / '+guns[k].capacity:'')+(duplicate?' · уже есть':k===8&&p.reserve>=maxReserve?' · запас полон':''),duplicate||(k===8&&p.reserve>=maxReserve))
+ const duplicate=armorId(k)?!!p.protection[k-9]:isWeapon(k)&&p.bag[k]!=null
+ take(k,itemName(k)+(armorId(k)?' · '+n+'%':!isWeapon(k)?' × '+n:guns[k]?' · '+n+' / '+guns[k].capacity:'')+(duplicate?' · уже есть':k===8&&p.reserve>=maxReserve?' · запас полон':''),duplicate||(k===8&&p.reserve>=maxReserve))
  }
- if(d.items.length>1)take(0,'Забрать всё',!d.items.some(([k])=>k>8?!p.protection[k-9]:k<=5?p.bag[k]==null:k!==8||p.reserve<maxReserve))
+ if(d.items.length>1)take(0,'Забрать всё',!d.items.some(([k])=>armorId(k)?!p.protection[k-9]:isWeapon(k)?p.bag[k]==null:k!==8||p.reserve<maxReserve))
  }
 }
 function setDrop(v){
@@ -1247,8 +1345,8 @@ discard.onclick=()=>setDrop(!dropping)
 ammoTile.onclick=()=>choose(8)
 function choose(i){
  if(!bag.hidden&&(i===8?ammoTile:slotButtons[i])?.disabled)return
- if(dropping){send(10+i);setDrop(false);return}
- send(i)
+ if(dropping){send((i>=11?200:10)+i);setDrop(false);return}
+ send(i>=11?100+i:i)
  if(!bag.hidden)toggleBag(false)
 }
 const portrait=document.querySelector('#portrait'),hands=document.querySelector('#hands')
@@ -1272,7 +1370,7 @@ function showOutfit(player){
   mannequin.scale.setScalar(1)
  }
  mannequin.rotation.set(0,angle,0)
- for(const slot of player.mounts.slice(1)){
+ for(const slot of player.mounts.filter(Boolean)){
  const base=slot.parent===player?mannequin:mannequin.children[player.children.indexOf(slot.parent)]
  const part=base.children[slot.parent.children.indexOf(slot)]
  part.visible=slot.visible
@@ -1283,7 +1381,7 @@ function showOutfit(player){
  if(m.joint)copy.children[m.children.indexOf(m.joint)].quaternion.copy(m.joint.quaternion)
   copy.visible=m.visible;copy.position.copy(m.position);copy.quaternion.copy(m.quaternion);copy.scale.copy(m.scale)
  })
- if(player.w>=3&&player.w<=5)reloadPose(mannequin.children[player.children.indexOf(player.item)],player.w,player.reloadProgress||0)
+ if(guns[player.w])reloadPose(mannequin.children[player.children.indexOf(player.item)],player.w,player.reloadProgress||0)
  portraitCam.right=1.22*ratio;portraitCam.left=-portraitCam.right
  portraitCam.updateProjectionMatrix()
  if(portrait.width!==Math.round(620*ratio))portraitRenderer.setSize(Math.round(620*ratio),620,false)
@@ -1318,12 +1416,13 @@ function refreshBag(p){
  document.querySelector('#stats').textContent='♥ '+p.hp+' / 100'
  ammoTile.lastElementChild.textContent=p.reserve+' / '+maxReserve+' · Общий запас'
  slotButtons.forEach((b,i)=>{
- const med=i>5,have=med?p.med[i-5]:p.bag[i]!=null
+ if(!b)return
+ const med=i===6||i===7,have=med?p.med[i-5]:p.bag[i]!=null
  b.hidden=i===0||(!med&&!have)||i===p.w
  b.disabled=!!p.dead||!!p.time||!have||(dropping?i===0:(i===6&&p.hp===100)||(i===7&&!p.wounds&&!p.arm&&!p.leg))
  b.setAttribute('aria-pressed',String(i===p.w))
  const count=guns[i]&&have?' · '+p.bag[i]+' / '+guns[i].capacity:''
- b.lastElementChild.textContent=med?'× '+p.med[i-5]+' · '+(i===6?'+45 здоровья':'Снять ранения'):(!have?'Не найдено':i===p.w?'В руках':i<=2?'Ножны':i===3?'Кобура':'За спиной')+count
+ b.lastElementChild.textContent=med?'× '+p.med[i-5]+' · '+(i===6?'+45 здоровья':'Снять ранения'):(!have?'Не найдено':i===p.w?'В руках':i<=2?'Ножны':sidearm(i)?'Кобура':'За спиной')+count
  if(dropping&&!b.disabled)b.lastElementChild.textContent='Выбросить'+count
  })
 }
@@ -1362,10 +1461,11 @@ onkeydown=e=>{
  if(!id||e.repeat)return
  if(e.code==='Tab'||(!bag.hidden&&e.code==='Escape')){toggleBag(bag.hidden);return}
  if(e.code==='KeyV'){setView((view+1)%3);return}
+ if(e.shiftKey&&/^Digit[1-5]$/.test(e.code)){choose(10+Number(e.code.slice(-1)));return}
  if(/^Digit[0-7]$/.test(e.code)){choose(Number(e.code.slice(-1)));return}
  if(!bag.hidden)return
  if(e.code==='KeyE'&&nearest&&!e.shiftKey){
- if(nearest.pack||nearest.items.some(([k])=>k>8&&actors.get(id)?.target.protection[k-9])||nearest.items.some(([k])=>k<=5&&actors.get(id)?.target.bag[k]!=null))toggleBag(true)
+ if(nearest.pack||nearest.items.some(([k])=>armorId(k)&&actors.get(id)?.target.protection[k-9])||nearest.items.some(([k])=>isWeapon(k)&&actors.get(id)?.target.bag[k]!=null))toggleBag(true)
  else send({take:nearest.id,slot:0})
  return
  }
@@ -1404,7 +1504,7 @@ canvas.onmousedown=e=>{
  const p=actors.get(id)?.target
  if(e.button===2){ads=true;send();return}
  if(p?.w>=3&&!p.mag&&!p.reload)sound(1)
- firing=p?.w>=4
+ firing=!!guns[p?.w]?.auto
  send('attack')
 }
 canvas.addEventListener('mousedown',()=>{enableEffects();startMusic()},{once:true})
@@ -1548,7 +1648,7 @@ socket.onmessage=e=>{
  syncGround(packet.drops,me)
  let prompt=""
  if(!watching){
- if(me.dead||me.time||me.reload||me.w<4)firing=false
+ if(me.dead||me.time||me.reload||!guns[me.w]?.auto)firing=false
  menu.hidden=true;hud.hidden=false;aim.hidden=orbit||!bag.hidden
  refreshBag(me)
  radar.hidden=false
@@ -1557,16 +1657,16 @@ socket.onmessage=e=>{
  const spec=guns[me.w],previous=actors.get(id)?.target
  counter.hidden=!spec||!!me.dead
  if(spec){
- const label=me.swap?(me.stowing?'УБИРАЮ':'ДОСТАЮ'):me.reload?'ПЕРЕЗАРЯДКА':!me.mag?(me.reserve?'R · ПЕРЕЗАРЯДИТЬ':'НЕТ ПАТРОНОВ'):names[me.w].toUpperCase()+(me.w>=4?' · АВТО':' · ОДИН.')
+ const label=me.swap?(me.stowing?'УБИРАЮ':'ДОСТАЮ'):me.reload?'ПЕРЕЗАРЯДКА':!me.mag?(me.reserve?'R · ПЕРЕЗАРЯДИТЬ':'НЕТ ПАТРОНОВ'):names[me.w].toUpperCase()+(spec.auto?' · АВТО':' · ОДИН.')
  counter.firstElementChild.textContent=label
  counter.querySelector('strong').textContent=String(me.mag).padStart(2,'0')
  counter.querySelector('span').textContent='/ '+me.reserve
  counter.lastElementChild.firstElementChild.style.transform='scaleX('+(me.reload?1-me.reload/spec.ticks:me.mag/spec.capacity)+')'
  if(me.reload){
   const ticks=guns[me.w].ticks
-  const from=previous?.w===me.w&&previous.reload?1-previous.reload/ticks:-1
+  const from=previous?.w===me.w&&previous.reload&&previous.reload>=me.reload?1-previous.reload/ticks:-1
   const to=1-me.reload/ticks
-  const cues=me.w===3?[.12,.31,.59,.69,.86]:[.14,.26,.54,.65,.76,.88]
+  const cues=me.w===13?[.41,.77]:me.w===14?[.17,.37,.64,.85]:me.w===3?[.12,.31,.59,.69,.86]:[.14,.26,.54,.65,.76,.88]
   for(const cue of cues)if(from<cue&&to>=cue)sound(1, cue>.6?.88:.51)
  }
  }
@@ -1617,6 +1717,7 @@ socket.onmessage=e=>{
  }
  }
  for(const [key,g] of actors)if(!data.some(p=>p.id===key)){scene.remove(g);actors.delete(key)}
+ const shotReports=new Set()
  for(const [who,gun,hit,range,angle,victim,zone,weaponId,fatal,side] of packet.events){
  const struck=actors.get(victim)
  if(struck){
@@ -1633,10 +1734,14 @@ socket.onmessage=e=>{
  g.attack=performance.now()+220
  if(who===id&&hit)hitUntil=g.attack
  if(gun){
+ if(guns[weaponId]?.pellets){
+  if(shotReports.has(who))continue
+  shotReports.add(who)
+ }
  const shooter=g.target
  sound(weaponId,1/(1+Math.hypot(me.x-shooter.x,me.z-shooter.z)*.12))
  if(who===id){
- kick=Math.min(.18,kick+(shooter.w===4?.108:.062)*(1-.42*zoom))
+ kick=Math.min(.18,kick+(guns[weaponId]?.pellets?.151:weaponId===12?.042:weaponId===15?.13:shooter.w===4?.108:.062)*(1-.42*zoom))
  pitch=Math.max(-1.15,pitch-kick*.13)
  dirty=true
  }
@@ -1707,13 +1812,15 @@ renderer.setAnimationLoop(t=>{
  drawMap(p)
  const aiming=ads&&!free&&!orbit&&!p.use&&!p.dead&&!p.reload&&!p.swap&&p.w>=3
  zoom+=((aiming?1:0)-zoom)*blend
- const fov=58-zoom*(p.w>=4?30:21)
+ const fov=58-zoom*(p.w===15?44:p.w>=4&&!sidearm(p.w)?30:21)
  if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
  aim.style.fontSize=(24-zoom*7)+'px'
  ray.origin.copy(me.position);ray.origin.y+=eye(p)-p.y
  const heading=orbit?orbitYaw:yaw,tilt=orbit?orbitPitch:pitch-kick
  ray.direction.set(Math.sin(heading)*Math.cos(tilt),Math.sin(tilt),Math.cos(heading)*Math.cos(tilt))
- const third=orbit||view===2||(view===0&&!indoors(p)&&p.w<3)
+ const scoped=p.w===15&&aiming&&zoom>.48
+ aim.classList.toggle('scoped',scoped)
+ const third=!scoped&&(orbit||view===2||(view===0&&!indoors(p)&&p.w<3))
  let distance=third?(orbit?3.5:4.7-zoom*2.35):0
  if(orbit)ray.origin.y=me.position.y+(p.c?.76:1.1)
  if(distance&&!orbit){
@@ -1732,18 +1839,19 @@ renderer.setAnimationLoop(t=>{
  camDistance=distance<camDistance?distance:camDistance+(distance-camDistance)*blend
  distance=camDistance
  me.visible=distance>.48&&!p.dead
- firstWeapon.visible=!third&&!p.dead
+ firstWeapon.visible=!third&&!p.dead&&!scoped
  const strike=Math.max(0,((me.attack||0)-t)/220)
  const rig=firstWeapon.children[0]
  const action=!p.use&&p.w>=3?reloadPose(rig.weapon,p.w,me.reloadProgress):null
+ if(action&&p.w===13)pumpCycle(rig.weapon,action,p.delay,p.reload)
  const loading=action?.lift||0
  const equip=me.travel||Math.sin(p.gesture*Math.PI/10),aid=p.use?Math.sin(Math.PI*p.time/(p.use===1?40:23)):0
  const blade=!p.use&&(p.w===1||p.w===2)
  const low=p.w&&!p.use?1-me.raise:0
  firstWeapon.rotation.x=-(blade?-.38:.285)*low+strike*(p.w>=3?.16:-1.04)+loading*.36-.47*equip+(blade?.18:0)
  firstWeapon.rotation.z=-.16*low+.43*equip+loading*.46+(action?.roll||0)+aid*Math.sin(t*.021)*.4
- firstWeapon.rotation.y=Math.PI+(.19*equip+.25*aid)+(blade?.37:.53)*low+loading*(p.w===3?.18:.41)
- const pistolOffset=p.w===3&&!p.use?.115*(1-zoom):0
+ firstWeapon.rotation.y=Math.PI+(.19*equip+.25*aid)+(blade?.37:.53)*low+loading*(sidearm(p.w)?.18:.41)
+ const pistolOffset=sidearm(p.w)&&!p.use?.115*(1-zoom):0
  firstWeapon.position.set(.31*(1-zoom)-.24*aid+.19*equip-.07*loading,-.28+.057*zoom+.046*low+.19*loading-.64*equip+.16*aid,-.66-.14*zoom-pistolOffset-.16*loading-(p.w<3?.28:0)*strike+kick*.8)
  if(firstWeapon.visible)viewArms(rig,p.w,action,me.travel,me.raise)
  ray.at(distance,camera.position)

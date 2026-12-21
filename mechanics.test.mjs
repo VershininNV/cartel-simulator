@@ -1,6 +1,29 @@
 import assert from 'node:assert/strict'
 import {createWorld,spawn} from './simulation.mjs'
-import {edge,elevation,rocks,houses,gear,indoors} from './world.mjs'
+import {edge,elevation,rocks,houses,gear,indoors,guns} from './world.mjs'
+for(const w of [11,12,13,14,15]){
+ const a={...spawn(1),w,mag:1,reserve:12,x:0,z:0}
+ a.bag[w]=1
+ const sim=createWorld(new Map([[1,a]]))
+ sim.tick(a,{f:true})
+ assert.equal(a.mag,0)
+ assert.equal(sim.snapshot().events[0][7],w)
+ sim.tick(a,{r:true})
+ for(let i=0;i<guns[w].ticks;i++)sim.tick(a,{})
+ assert.equal(a.mag,w===13?1:Math.min(guns[w].capacity,12))
+ if(w===13){
+  sim.tick(a,{f:true});assert.equal(a.reload,0);assert.equal(a.mag,0)
+ }
+ sim.tick(a,{hold:true})
+ if(w===12)assert.equal(a.mag,11)
+ const left=a.mag
+ sim.tick(a,{cmd:200+w})
+ const loot=sim.snapshot().drops[0]
+ assert.deepEqual(loot.items,[[w,left]])
+ sim.tick(a,{transfer:{take:loot.id,slot:w}})
+ assert.equal(a.bag[w],left)
+}
+console.log('OK: five new weapons, partial reload, interruptible pump, automatic Uzi, dropped magazines')
 const p=spawn(1),q=spawn(2),world=createWorld(new Map([[1,p],[2,q]]))
 for(const [i,[x,z]] of houses.entries()){
  Object.assign(p,{x,z:z+5,w:0})
@@ -294,10 +317,15 @@ console.log('OK: town elevation, four roads, outer limits, slopes and landing')
   assert.equal(station(p),p.id)
   assert.ok(indoors(p))
   for(let k=1;k<=8;k++)sim.tick(p,{cmd:20+k})
-  assert.deepEqual(p.bag.slice(1),[0,0,6,8,20])
+  assert.deepEqual(p.bag.slice(1,6),[0,0,6,8,20])
   assert.deepEqual(p.med.slice(1),[1,1])
   assert.equal(p.reserve,12)
-  assert.deepEqual(sim.snapshot().stock[p.id].slice(1),[0,0,0,0,0,2,3,60,1,1])
+  assert.deepEqual(sim.snapshot().stock[p.id].slice(1,11),[0,0,0,0,0,2,3,60,1,1])
+  for(let k=11;k<=15;k++){
+   sim.tick(p,{cmd:300+k})
+   assert.equal(p.bag[k],guns[k].capacity)
+   assert.equal(sim.snapshot().stock[p.id][k],0)
+  }
   for(const cmd of [29,30])sim.tick(p,{cmd})
   assert.deepEqual(p.protection,[100,100])
  }

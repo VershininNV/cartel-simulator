@@ -59,6 +59,147 @@ function build(w){
  return add(new T.ExtrudeGeometry(path,{depth:d,bevelThickness:.002,bevelSize:.002,bevelSegments:1}),c,0,0,z-d/2)
  }
  if(!w)return root
+ if(w>=11){
+  const black=0x14191c,blue=0x394751,walnut=0x79391f,rubber=0x292929
+  function guard(x,y){
+   const loop=add(new T.TorusGeometry(.062,.008,6,14),blue,x,y)
+   loop.scale.y=.74
+   block(black,x-.012,y+.017,.014,.051,.021,0,.26)
+  }
+  function grooves(x,y,z,n,step,h,c=black){
+   for(const s of [-1,1])for(let i=0;i<n;i++)block(c,x+i*step,y,.009,h,.006,s*z,-.14)
+  }
+  function muzzle(x,y,z,r){
+   rod(blue,x,y,.038,r,z)
+   rod(black,x+.02,y,.004,r*.78,z)
+  }
+  function screw(x,y,z){
+   rod(steel,x,y,z*2,.011,0,true)
+   for(const s of [-1,1])block(black,x,y,.014,.003,.003,s*z,.6)
+  }
+  if(w===11||w===12){
+   const colt=w===11
+   shape(black,[[-.081,.04],[.057,.029],[.022,-.209],[-.103,-.211]],.09)
+   for(const s of [-1,1]){
+    shape(colt?walnut:blue,[[-.07,-.018],[.03,-.022],[.006,-.19],[-.09,-.19]],.012,s*.049)
+    for(let i=0;i<8;i++)block(colt?0xa35a30:black,-.03-i*.002,-.046-i*.017,.08,.006,.003,s*.056,.18)
+   }
+   screw(-.026,-.036,.058);screw(-.043,-.174,.058)
+   guard(.096,-.038)
+   block(blue,.097,.03,.403,.059,.103)
+   rod(black,.271,.092,.22,.031)
+   parent=moving('magazine')
+   block(blue,-.041,colt?-.126:-.192,.101,colt?.193:.379,.076,0,-.119)
+   block(black,colt?-.053:-.064,colt?-.226:-.385,.132,.025,.095,0,-.119)
+   if(!colt)grooves(-.084,-.293,.039,3,.023,.129)
+   parent=g
+   if(colt){
+    block(black,-.089,.093,.076,.022,.038,0,-.63)
+    rod(blue,.258,.049,.19,.014)
+    muzzle(.367,.092,0,.032)
+    parent=moving('slide')
+    block(steel,.133,.1,.464,.092,.094)
+    block(bright,.133,.141,.44,.021,.074)
+    grooves(-.076,.103,.048,8,.014,.069,blue)
+    block(blue,.188,.119,.105,.043,.099)
+    rod(steel,.193,.129,.082,.021)
+    for(const s of [-1,1])block(black,-.051,.16,.044,.032,.016,s*.024)
+    block(dark,.335,.16,.033,.027,.014)
+   }else{
+    block(blue,.091,.102,.473,.155,.132)
+    block(black,.091,.181,.462,.035,.126)
+    block(black,.222,.021,.178,.081,.14)
+    grooves(.154,.025,.071,7,.021,.069,blue)
+    block(black,.141,.125,.139,.058,.135)
+    for(const x of [-.103,.288]){
+     for(const s of [-1,1])block(blue,x,.214,.047,.061,.014,s*.042)
+     block(steel,x,.204,.014,.039,.013)
+    }
+    for(const x of [.339,.359,.381])rod(blue,x,.096,.014,.051)
+    muzzle(.404,.096,0,.038)
+    screw(-.081,.083,.069)
+    parent=moving('bolt')
+    block(black,.13,.202,.036,.034,.031)
+    rod(blue,.13,.221,.109,.019,0,true)
+   }
+   return root
+  }
+  const short=w===14,svd=w===15
+  guard(.098,-.042)
+  shape(walnut,[[-.108,.104],[.045,.04],[-.033,-.18],[-.135,-.183],[-.085,-.052]],.087)
+  if(!short){
+   shape(walnut,[[-.06,.105],[-.53,.129],[-.54,.038],[-.14,.005]],.098)
+   shape(walnut,[[-.53,.064],[-.526,-.126],[-.46,-.108],[-.454,.065]],.111)
+   shape(walnut,svd?[[-.53,-.115],[-.082,-.182],[-.055,-.133],[-.519,-.064]]:[[-.51,.086],[-.085,.054],[-.113,-.035],[-.51,-.124]],.099)
+   block(rubber,-.541,.005,.033,.263,.124)
+  }
+  block(short?steel:blue,.093,.068,short?.312:.449,.15,.13)
+  screw(.022,.074,.068);screw(.211,.018,.068)
+  if(short){
+   block(brass,.23,.041,.046,.09,.151)
+   block(black,.005,.161,.1,.026,.031,0,-.27)
+   parent=moving('hinge')
+   for(const z of [-.046,.046]){
+    rod(blue,.508,.096,.55,.045,z)
+    muzzle(.781,.096,z,.046)
+    rod(black,.238,.096,.012,.038,z)
+   }
+   block(black,.505,.136,.559,.019,.038)
+   block(walnut,.442,.029,.354,.092,.151)
+   grooves(.33,.033,.077,10,.024,.059)
+   rod(brass,.766,.158,.019,.012)
+   parent=moving('shells')
+   for(const z of [-.046,.046]){
+    rod(0xbe3725,.29,.097,.117,.032,z)
+    rod(brass,.232,.097,.022,.036,z)
+   }
+   return root
+  }
+  const end=svd?1.31:1.04
+  rod(blue,(end+.28)/2,.094,end-.28,.032)
+  muzzle(end,.094,0,.038)
+  block(black,.186,.087,.167,.063,.133)
+  parent=moving('bolt')
+  block(steel,.206,.091,.115,.049,.137)
+  rod(blue,.226,.083,.083,.014,-.098,true)
+  parent=g
+  if(!svd){
+   rod(blue,.586,.018,.643,.032)
+   rod(black,.89,.018,.043,.039)
+   block(blue,.86,.058,.037,.106,.066)
+   rod(brass,1.02,.134,.023,.011)
+   parent=moving('pump')
+   block(walnut,.598,.021,.329,.122,.129)
+   grooves(.468,.018,.065,14,.02,.094,0x4b2519)
+   block(black,.399,-.002,.225,.02,.092)
+   parent=moving('shell')
+   rod(0xc6301c,.227,-.055,.128,.03)
+   rod(brass,.163,-.055,.026,.034)
+   parent.visible=false
+  }else{
+   block(black,-.336,.136,.199,.06,.116)
+   rod(blue,.625,.154,.66,.021)
+   block(walnut,.544,.095,.447,.151,.117)
+   for(let i=0;i<7;i++)block(black,.39+i*.05,.122,.033,.041,.12)
+   for(const x of [.328,.766,.935])block(blue,x,.107,.04,.155,.126)
+   block(blue,1.16,.144,.036,.131,.044)
+   for(let i=0;i<4;i++)rod(black,1.21+i*.024,.094,.014,.037)
+   for(const x of [.011,.245])block(black,x,.192,.046,.135,.099)
+   rod(black,.101,.26,.56,.042)
+   for(const x of [-.147,.319])rod(blue,x,.26,.174,.064)
+   for(const x of [-.221,-.195,.268,.372])rod(black,x,.26,.014,.068)
+   rod(0x316c71,-.236,.26,.007,.051)
+   rod(0x316c71,.409,.26,.006,.051)
+   rod(blue,.119,.316,.072,.036).rotation.z=0
+   rod(blue,.119,.26,.162,.033,0,true)
+   parent=moving('magazine')
+   shape(black,[[.146,.018],[.295,.018],[.336,-.207],[.173,-.22]],.092)
+   grooves(.186,-.104,.047,5,.026,.174,blue)
+   block(blue,.255,-.214,.172,.022,.105,0,.08)
+  }
+  return root
+ }
+
  if(w===6||w===7){
  if(w===6){
  block(0xb03727,0,0,.32,.23,.17)
