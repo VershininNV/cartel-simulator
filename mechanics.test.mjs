@@ -1,6 +1,37 @@
 import assert from 'node:assert/strict'
 import {createWorld,spawn} from './simulation.mjs'
-import {eye,posture} from './world.mjs'
+import {eye,posture,loadout,footSurface} from './world.mjs'
+{
+ const p={...spawn(1),x:0,z:0,w:4,mag:6}
+ p.bag[4]=6
+ const sim=createWorld(new Map([[1,p]]))
+ sim.tick(p,{run:true,z:-1})
+ const distance=-p.z,cost=100-p.stamina
+ p.protection=[100,100];p.med[1]=2;p.mags[22]=0;p.rounds[16]=10
+ const weight=loadout(p).kg
+ p.mags[22]++;p.rounds[16]--
+ assert.equal(loadout(p).kg,weight)
+ p.z=0;p.stamina=100
+ sim.tick(p,{run:true,z:-1})
+ assert.ok(-p.z<distance&&100-p.stamina>cost)
+ sim.tick(p,{run:true,ads:true,z:-1})
+ assert.ok(!p.sprint&&!p.steady)
+ sim.tick(p,{run:true,ads:true})
+ assert.ok(p.steady)
+ for(let i=0;i<125;i++)sim.tick(p,{run:true,ads:true})
+ assert.ok(!p.steady&&p.exhausted&&p.stamina===0)
+ sim.tick(p,{j:true})
+ assert.equal(p.v,0)
+ for(let i=0;i<90;i++)sim.tick(p,{})
+ assert.ok(!p.exhausted&&p.stamina>25)
+ const rested=p.stamina
+ sim.tick(p,{j:true})
+ assert.equal(p.stamina,rested-12)
+ const [x,z]=houses[0]
+ for(const [a,b,y,kind] of [[0,0,0,'road'],[6,6,0,'sand'],[x,z,0,'tile'],[x,z,4.2,'stone'],[x+2.5,z+4.85,.79,'wood']])
+  assert.equal(footSurface({x:a,z:b,y}),kind)
+ console.log('OK: stamina, breath control, exhaustion, mobility, magazine mass, foot surfaces')
+}
 {
  const p={...spawn(1),x:0,z:0},q={...spawn(2),x:0,z:-5,a:0}
  const sim=createWorld(new Map([[1,p],[2,q]]))

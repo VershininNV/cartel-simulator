@@ -23,6 +23,29 @@ export function magSlots(w){
  const i=magWeapons.indexOf(w)
  return i<0?[]:[22+i,27+i]
 }
+// Balance masses in grams. bag[w] already includes the loaded round count.
+const weaponMass={1:240,2:720,3:950,4:2750,5:3850,11:1120,12:2050,13:3500,14:2350,15:4500}
+const ammoMass={8:16,16:11,17:17,18:21,19:12,20:44,21:23}
+export function loadout(p){
+ let grams=p.med[1]*650+p.med[2]*110+(p.protection[0]?1450:0)+(p.protection[1]?8500:0)
+ for(const w of weaponIds)if(p.bag[w]!=null){
+  grams+=weaponMass[w]
+  if(guns[w])grams+=p.bag[w]*ammoMass[guns[w].ammo]
+ }
+ for(const k in p.rounds)grams+=p.rounds[k]*ammoMass[k]
+ for(const k in p.mags)grams+=180+p.mags[k]*ammoMass[guns[magGun(Number(k))].ammo]
+ const kg=grams/1000
+ return {kg,mobility:1-Math.min(.38,kg*.009)}
+}
+
+export function footSurface(p){
+ for(const [x,z,w,d,h,,kind] of solids){
+  if(Math.abs(p.y-h)<.025&&Math.abs(p.x-x)<w/2+.33&&Math.abs(p.z-z)<d/2+.33)
+   return kind==='wood'||kind==='water'?kind:'stone'
+ }
+ if(indoors(p))return 'tile'
+ return Math.min(Math.abs(p.x),Math.abs(p.z))<4&&Math.max(Math.abs(p.x),Math.abs(p.z))<107?'road':'sand'
+}
 export const freeMag=(p,w)=>magSlots(w).find(k=>p.mags[k]==null)
 export const bestMag=p=>magSlots(p.w).filter(k=>p.mags[k]>p.mag).sort((a,b)=>p.mags[b]-p.mags[a])[0]
 export const houseAmmo=[18,19,16,8,20,8,16,17,21]

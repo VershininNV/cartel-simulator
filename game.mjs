@@ -1,6 +1,6 @@
 import * as T from './three.module.js'
 import {socket,id,start,origin} from './lobby.mjs'
-import {calibers,magGun,magSlots,freeMag,bestMag,houseAmmo,weaponIds,isWeapon,captureRadius,captureTicks,inZone,stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,posture,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
+import {footSurface,loadout,calibers,magGun,magSlots,freeMag,bestMag,houseAmmo,weaponIds,isWeapon,captureRadius,captureTicks,inZone,stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,posture,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
 import {createSky} from './sky.mjs'
 import {createGunFX} from './gunfx.mjs'
 import {weapon,profile} from './models.mjs'
@@ -487,7 +487,8 @@ function animateMovement(g,p,dt,t,blend,speed){
  g.walk=(g.walk||0)+(Math.min(1,speed*2)-(g.walk||0))*blend
  g.phase=(g.phase||0)+Math.min(.06,dt)*(13+6*g.run-5*flat)*g.walk
  g.bob=Math.sin(g.phase)*g.walk*(1+g.run)
- g.breath=Math.sin(t*.0028+p.id)*.008+Math.cos(2*g.phase)*.012*g.walk*(1+g.run)
+ g.focus=(g.focus||0)+(+!!p.steady-(g.focus||0))*blend
+ g.breath=Math.sin(t*.0028+p.id)*.008*(1-g.focus)*(p.exhausted?2:1)+Math.cos(2*g.phase)*.012*g.walk*(1+g.run)
  let obstruction=0
  if(p.w&&!p.dead){
   const {ex,ey,ez}=posture(p),a=g.rotation.y
@@ -1187,6 +1188,49 @@ function fall(g,zone,side,sever){
  }
  ragdoll(g,corpse,limbs,side)
 }
+// Cutoff, sole resonance, scuff length, balance between grit and heel.
+const stepTones={
+ sand:[2200,92,.21,.38],road:[1350,120,.125,.31],tile:[3900,245,.088,.18],
+ stone:[2900,165,.103,.25],wood:[820,190,.19,.16],water:[5100,78,.24,.46]
+}
+function footstep(g,p,listener){
+ const prev=g.target
+ if(!prev||prev.dead||p.dead||p.v||watching){g.stride=0;return}
+ const travel=Math.hypot(p.x-prev.x,p.z-prev.z)
+ if(!travel||travel>2)return
+ g.stride=(g.stride||0)+travel
+ const length=p.flat?.79:p.c?1.14:p.sprint?2.45:1.9
+ if(g.stride<length)return
+ g.stride%=length
+ if(!effects||effects.state!=='running')return
+ const dx=p.x-listener.x,dz=p.z-listener.z,d=Math.hypot(dx,dz,p.y-listener.y)
+ const level=(p.flat?.24:p.c?.4:p.sprint?1.24:.83)*Math.max(0,1-d/26)/(1+.16*d)
+ if(level<.035)return
+ const surface=footSurface(p),[cut,hz,time,grit]=stepTones[surface]
+ const now=effects.currentTime,rate=.91+.18*Math.random()
+ const out=effects.createStereoPanner()
+ out.pan.value=(dx*Math.cos(yaw)-dz*Math.sin(yaw))/Math.max(1,d)
+ out.connect(effects.destination)
+ function envelope(node,delay,duration,amp){
+  const gain=effects.createGain(),t=now+delay
+  gain.gain.setValueAtTime(0,t)
+  gain.gain.linearRampToValueAtTime(level*amp,t+.006)
+  gain.gain.exponentialRampToValueAtTime(.0001,t+duration)
+  node.connect(gain).connect(out)
+ }
+ const heel=effects.createOscillator()
+ heel.frequency.setValueAtTime(hz*rate,now)
+ heel.frequency.exponentialRampToValueAtTime(hz*.42,now+time)
+ envelope(heel,0,time,p.flat?.025:.104)
+ heel.start(now);heel.stop(now+time)
+ for(const delay of [0,time*.39]){
+  const src=effects.createBufferSource(),filter=effects.createBiquadFilter()
+  src.buffer=noise
+  filter.type='bandpass';filter.frequency.value=cut*rate*(delay?.58:1)
+  src.connect(filter);envelope(filter,delay,time,grit*(delay?.56:1))
+  src.start(now+delay,Math.random()*.23,time)
+ }
+}
 function impact(local,head){
  if(!effects||effects.state!=='running')return
  const t=effects.currentTime
@@ -1198,6 +1242,13 @@ function impact(local,head){
  gain.gain.exponentialRampToValueAtTime(.0001,t+.16)
  node.connect(gain).connect(effects.destination);node.start();node.stop(t+.17)
  sound(1,local?1.6:.8)
+}
+const staminaBar=document.querySelector('#stamina'),effort=document.querySelector('#effort')
+function showStamina(p){
+ const status=p.exhausted?'Восстановление':p.steady?'Дыхание задержано':p.sprint?'Спринт':p.aiming&&guns[p.w]?'Shift · задержать дыхание':'Выносливость'
+ effort.textContent=status+'　'+Math.ceil(p.stamina)+'%'
+ staminaBar.style.transform='scaleX('+p.stamina/100+')'
+ staminaBar.style.background=p.exhausted?'#ff846b':p.steady?'#95dcff':p.stamina<30?'#ffcc75':'#7ce4bc'
 }
 const counter=document.querySelector('#ammo')
 let effects,noise,ads=false,zoom=0,kick=0
@@ -1330,6 +1381,7 @@ function viewArms(rig,w,pose,travel,raise){
  }
 }
 firstWeapon.position.set(.31,-.28,-.61);firstWeapon.rotation.y=Math.PI
+let driftX=0,driftY=0,lastAimSend=0
 let yaw=start.a-Math.PI,pitch=.18,keys=new Set(),free=true,locked=false,dirty=false,hitUntil=0
 const bag=document.querySelector('#bag'),slots=document.querySelector('#slots'),modes=document.querySelector('#modes')
 const views=['Смешанный','От первого лица','От третьего лица']
@@ -1599,7 +1651,8 @@ function refreshBag(p){
   hands.innerHTML='<b>В руках</b>'+(p.w?'<img alt="" src="'+previewImages[p.w]+'">':'<br>')+label
  }
  renderAmmo(p)
- document.querySelector('#stats').textContent='♥ '+p.hp+' / 100'
+ const {kg,mobility}=loadout(p)
+ document.querySelector('#stats').textContent='♥ '+p.hp+'　·　'+kg.toFixed(1)+' кг　·　Скорость '+Math.round(mobility*100)+'%'
 
  slotButtons.forEach((b,i)=>{
  if(!b)return
@@ -1633,7 +1686,7 @@ function send(action){
  const down=(a,b)=>Number(keys.has(a)||keys.has(b))
  const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),z=down('KeyS','ArrowDown')-down('KeyW','ArrowUp')
  const c=Math.cos(yaw),s=Math.sin(yaw)
- socket.send(JSON.stringify({...(typeof action==='object'?action:{}),hold:firing,ads,run:!!down("ShiftLeft","ShiftRight"),prone,lean:down("KeyE")-down("KeyQ"),cmd:Number.isInteger(action)?action:undefined,x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch:pitch-kick,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',r:action==='KeyR',f:action==='attack'}))
+ socket.send(JSON.stringify({...(typeof action==='object'?action:{}),hold:firing,ads,run:!!down("ShiftLeft","ShiftRight"),prone,lean:down("KeyE")-down("KeyQ"),cmd:Number.isInteger(action)?action:undefined,x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI+(ads?driftX:0),pitch:pitch-kick+(ads?driftY:0),c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',r:action==='KeyR',f:action==='attack'}))
  dirty=false
 }
 setInterval(()=>send(),200)
@@ -1710,6 +1763,7 @@ canvas.onmousedown=e=>{
  send('attack')
 }
 canvas.addEventListener('mousedown',()=>{enableEffects();startMusic()},{once:true})
+window.addEventListener('keydown',enableEffects,{once:true})
 const war=document.querySelector('#war'),claim=document.querySelector('#claim'),results=document.querySelector('#results')
 const give=document.querySelector('#giveUp'),giveInfo=document.querySelector('#giveInfo')
 const training=villas.length===1
@@ -1853,6 +1907,7 @@ socket.onmessage=e=>{
  if(me.dead||me.time||me.reload||me.packing||!guns[me.w]?.auto)firing=false
  menu.hidden=true;hud.hidden=false;aim.hidden=orbit||!bag.hidden||!!me.inspect
  refreshBag(me)
+ showStamina(me)
  radar.hidden=false
  injury.textContent=me.dead?'':[me.leg?'Нога · скорость снижена '+Math.ceil(me.leg/25)+' с':'',me.arm?'Рука · атаки медленнее '+Math.ceil(me.arm/25)+' с':''].filter(Boolean).join('   /   ')
  hud.querySelector('span').textContent=data.length+' / 10　·　♥ '+me.hp+'　·　'+names[me.w]
@@ -1901,6 +1956,7 @@ socket.onmessage=e=>{
  })
  for(const p of data){
  const g=actors.get(p.id)||actor(p)
+ footstep(g,p,me)
  g.vest.visible=p.worn[1];g.helmet.visible=p.worn[0]
  g.hat.forEach(m=>m.visible=!p.worn[0])
  const held=p.use?p.use+5:p.w
@@ -2063,7 +2119,12 @@ renderer.setAnimationLoop(t=>{
  aim.style.fontSize=(24-zoom*7)+'px'
  const body=posture(me.stance)
  ray.origin.set(me.base.x+body.ex,me.base.y+body.ey,me.base.z+body.ez)
- const heading=orbit?orbitYaw:yaw,tilt=orbit?orbitPitch:pitch-kick
+ // Apply the same angular offset to the camera and outgoing aim.
+ const drift=aiming?zoom*(1-me.focus)*(.0022+.002*(1-p.stamina/100)+.002*me.walk):0
+ driftX=drift*Math.sin(t*.0016+id)*.7
+ driftY=drift*Math.sin(t*.0028+id)
+ if(firing&&aiming&&t-lastAimSend>=40){send();lastAimSend=t}
+ const heading=orbit?orbitYaw:yaw+driftX,tilt=orbit?orbitPitch:pitch-kick+driftY
  ray.direction.set(Math.sin(heading)*Math.cos(tilt),Math.sin(tilt),Math.cos(heading)*Math.cos(tilt))
  const scoped=p.w===15&&aiming&&zoom>.48
  aim.classList.toggle('scoped',scoped)

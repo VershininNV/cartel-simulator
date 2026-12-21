@@ -1,10 +1,22 @@
-import {calibers,houseAmmo,magGun,magSlots,freeMag,bestMag,isWeapon,captureTicks,inZone,stockLimit,station,villas,edge,elevation,houses,solids,gear,posture,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
+import {loadout,calibers,houseAmmo,magGun,magSlots,freeMag,bestMag,isWeapon,captureTicks,inZone,stockLimit,station,villas,edge,elevation,houses,solids,gear,posture,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
 import {Box3,Vector3,Ray} from 'three'
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+// 25 Hz. Wait before regenerating and require a reserve to resume after exhaustion.
+function exert(p,cost){
+ if(cost){
+  p.stamina=Math.max(0,p.stamina-cost)
+  p.rest=25
+  if(!p.stamina){p.exhausted=true;p.steady=p.sprint=false}
+ }else if(p.rest)p.rest--
+ else{
+  p.stamina=Math.min(100,p.stamina+(p.c?.68:.52))
+  if(p.stamina>=25)p.exhausted=false
+ }
+}
 export function spawn(id){
  const home=villas.find(v=>v.id===id)
  const [x,z]=home?home.point(0,-4):[((id-1)%5-2)*1.6,Math.floor((id-1)/5)*2]
- return {id,x,z,a:home?.angle??Math.PI,y:0,v:0,c:false,hp:100,protection:[0,0],worn:[false,false],w:0,inspect:0,swap:0,stowing:false,queued:null,delay:0,dead:0,mag:0,rounds:Object.fromEntries(Object.keys(calibers).map(k=>[k,0])),mags:{},packing:0,packTicks:0,exchange:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,...Array(15).fill(null)],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
+ return {id,x,z,a:home?.angle??Math.PI,y:0,v:0,c:false,stamina:100,rest:0,exhausted:false,sprint:false,steady:false,flat:0,lean:0,duck:0,hp:100,protection:[0,0],worn:[false,false],w:0,inspect:0,swap:0,stowing:false,queued:null,delay:0,dead:0,mag:0,rounds:Object.fromEntries(Object.keys(calibers).map(k=>[k,0])),mags:{},packing:0,packTicks:0,exchange:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,...Array(15).fill(null)],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
 }
 function starterMag(p,w){
  const [a,b]=magSlots(w)
@@ -351,18 +363,26 @@ export function createWorld(players){
  while(p.lean&&blockedPose(p))p.lean=approach(p.lean,0,.1)
  if(p.flat&&blockedPose(p))p.flat=0
  p.c=!!(p.duck||p.flat)
- p.sprint=!!(input.run&&!p.c&&!p.lean&&!p.leg&&!p.v&&!input.ads&&!f&&!input.hold&&!r&&!p.reload&&!p.use&&!p.swap&&!p.inspect&&x*Math.sin(a)+z*Math.cos(a)>.35)
+ const {kg,mobility}=loadout(p)
+ const exerting=input.run&&!p.exhausted&&!p.packing
+ p.steady=!!(exerting&&p.aiming&&guns[p.w]&&!p.v&&!j&&!r&&Math.hypot(x,z)<.01)
+ p.sprint=!!(exerting&&!p.c&&!p.lean&&!p.leg&&!p.v&&!input.ads&&!f&&!input.hold&&!r&&!p.reload&&!p.use&&!p.swap&&!p.inspect&&x*Math.sin(a)+z*Math.cos(a)>.35)
  const base=floor(p)
- if(j&&p.y===base&&!p.c)p.v=7.15
+ const jump=j&&p.y===base&&!p.c&&!p.exhausted&&p.stamina>=12
+ if(jump){p.v=7.15;p.sprint=false}
  p.y=Math.max(base,p.y+p.v*.04)
  p.v=p.y>base?p.v-.72:0
  for(const b of solids)if(b[5]&&p.y<b[5]&&overlaps(p,b,.23)){
  const limit=b[5]-(p.c?1.38:2)
  if(p.y>limit&&base<=limit){p.y=limit;p.v=Math.min(p.v,0)}
  }
- const speed=(p.flat?.055:p.c?.093:p.sprint?.34:.218)*(p.leg?.48:1)/Math.max(1,Math.hypot(x,z))
+ const speed=mobility*(p.flat?.055:p.c?.093:p.sprint?.34:.218)*(p.leg?.48:1)/Math.max(1,Math.hypot(x,z))
  const walking=p.v===0&&p.y===elevation(p.x,p.z)
+ const oldX=p.x,oldZ=p.z
  move(p,x*speed,z*speed)
+ if(oldX===p.x&&oldZ===p.z)p.sprint=false
+ const sprintCost=.44+Math.min(kg,45)*.008
+ exert(p,jump ? 12 : p.steady ? .8 : p.sprint ? sprintCost : 0)
  if(walking)p.y=elevation(p.x,p.z)
  if(p.v<=0&&p.y-floor(p)<.001){p.y=floor(p);p.v=0}
  if(p.time){

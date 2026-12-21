@@ -65,7 +65,7 @@ body:has(section:not([hidden])) :is(footer,#music){display:none}
 #supply p{color:#ffdc91;line-height:1.45}
 @media(max-width:650px){#stockGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #war,#claim,#results{position:fixed;z-index:3;pointer-events:none;background:#132625ed;color:#fff4d6;border-radius:10px;padding:12px 16px}
-#war{right:3%;top:calc(4% + 50px);font-size:13px;text-align:right;line-height:1.55}
+#war{right:3%;top:calc(4% + 82px);font-size:13px;text-align:right;line-height:1.55}
 #claim{bottom:29%;left:50%;transform:translateX(-50%);text-align:center;max-width:62vw}
 #claim progress{display:block;width:100%;margin-top:7px;accent-color:#ffc45a;height:9px}
 #results{inset:0;z-index:9;place-items:center;background:#0b1c20d9;backdrop-filter:blur(7px);border-radius:0;pointer-events:auto}
@@ -137,10 +137,13 @@ body:has(#watch:not([hidden])) :is(footer,#voiceLine,#hurt,output){display:none}
 #bag #modes button{font-size:12px;padding:8px}
 #dropHelp{font-size:12px;color:#bccabf}
 #stats{color:#abd7bd}
+#effort{font-size:11px;font-weight:600;letter-spacing:.35px;color:#dcf4eb;margin:7px 0 4px}
+.track{height:4px;background:#ffffff30;overflow:hidden;border-radius:4px}
+#stamina{height:100%;transform-origin:left;transition:transform .1s linear,background .2s}
 @media(max-width:850px){.loadout{grid-template-columns:1fr}#bag #slots{grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style>
-<aside hidden>САНТА-ЛУСИЯ　·　<span></span></aside>
-<canvas hidden id="radar" width="360" height="360" aria-label="Миникарта. Север обозначен буквой N, игрок отмечен жёлтой стрелкой" style="position:fixed;left:3%;top:calc(4% + 50px);width:clamp(112px,16vw,180px);border-radius:50%;pointer-events:none;z-index:1"></canvas>
+<aside hidden>САНТА-ЛУСИЯ　·　<span></span><div id="effort">Выносливость</div><div class="track"><div id="stamina"></div></div></aside>
+<canvas hidden id="radar" width="360" height="360" aria-label="Миникарта. Север обозначен буквой N, игрок отмечен жёлтой стрелкой" style="position:fixed;left:3%;top:calc(4% + 82px);width:clamp(112px,16vw,180px);border-radius:50%;pointer-events:none;z-index:1"></canvas>
 <div id="hurt" style="position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,transparent 39%,#b11d14bb);opacity:0"></div>
 <div id="injury" style="position:fixed;top:14%;width:100%;text-align:center;pointer-events:none;color:#ffd69a;text-shadow:0 1px 5px #321"></div>
 <footer><span><kbd>F</kbd>Снабжение</span><span><kbd>Tab</kbd>Инвентарь</span><span><kbd>V</kbd><b id="viewLabel"></b></span><span><kbd>СКМ</kbd>Осмотр</span><span><kbd>E</kbd>Взять</span><span><kbd>Shift</kbd>Спринт</span><span><kbd>C</kbd>Присесть</span><span><kbd>Z</kbd>Лечь / встать</span><span><kbd>Q / E</kbd>Удерживать для наклона</span><span><kbd>R</kbd>Перезарядка</span><span><kbd>H</kbd>Осмотр оружия</span><span><kbd>M</kbd>Музыка</span></footer>
