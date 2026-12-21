@@ -306,8 +306,8 @@ function protectionModel(k,accent=teal){
 }
 // Bind each weapon to a rest point in body or thigh coordinates.
 const mounts=[
- null,[2,.172,-.074,.095,.64],[2,.18,-.043,-.063,.68],
- [0,-.196,-.057,0,.81],[-1,-.314,1.278,-.32,.9],[-1,.314,1.26,-.32,.9]
+ null,[0,-.116,-.074,.208,.64],[0,-.151,-.043,-.188,.68],
+ [0,-.196,-.057,0,.81],[-1,-.314,1.278,-.32,.9],[-1,-.114,1.26,-.475,.9]
 ]
 function rigActor(g){
  g.mounts=mounts.map((row,k)=>{
@@ -363,13 +363,73 @@ function bend(arm,target,side){
  const lower=axis.sub(pole).normalize().applyQuaternion(arm.quaternion.clone().invert())
  arm.joint.quaternion.setFromUnitVectors(downAxis,lower)
 }
+// All targets are in weapon space (+Z forward, +X towards the support hand).
+function ramp(t,start,end){
+ const v=T.MathUtils.clamp((t-start)/(end-start),0,1)
+ return v*v*(3-2*v)
+}
+function reloadPose(model,w,t){
+ const revolver=w===3
+ const lift=ramp(t,0,.15)-ramp(t,.87,1)
+ const wrist=new T.Vector3(.05,-.03,.403)
+ if(revolver){
+  const swing=ramp(t,.09,.25)-ramp(t,.76,.9)
+  const angle=swing*1.36
+  const side=.136*Math.sin(angle)
+  const drop=.136*(1-Math.cos(angle))
+  const crane=model.getObjectByName('crane')
+  crane.rotation.x=-angle;crane.position.set(0,-.07*(1-Math.cos(angle)),-.07*Math.sin(angle))
+  const barrel=model.getObjectByName('cylinder')
+  barrel.position.set(0,-drop,-side)
+  const rounds=model.getObjectByName('rounds')
+  const eject=ramp(t,.25,.405),insert=ramp(t,.54,.71)
+  const offset=-.24*eject+.05*ramp(t,.41,.47)+.19*insert
+  const away=t<.44?ramp(t,.34,.44):1-ramp(t,.45,.58)
+  rounds.position.set(offset,-drop-.34*away,-side-.08*away)
+  rounds.visible=t<.42||t>.46
+  wrist.set(.29,-.49,.08).lerp(new T.Vector3(side+.074,-drop+.04,.07+offset),ramp(t,.01,.23)-ramp(t,.9,1))
+  wrist.y-=away*.34;wrist.x+=away*.08
+  return {wrist,lift,roll:swing*.48,grip:swing}
+ }
+ const old=model.getObjectByName('magazine')
+ if(!model.spare)model.spare=model.getObjectByName('replacement')
+ if(!model.spare){
+  model.spare=old.clone();model.spare.name='replacement'
+  old.parent.add(model.spare)
+ }
+ const release=ramp(t,.13,.26),seat=ramp(t,.53,.655)
+ const away=t<.4?ramp(t,.255,.38):1-ramp(t,.43,.535)
+ const out=t<.4?release:1-seat
+ const twist=out*(w===5?.24:.16)
+ const x=.038*out+.035*away,y=-.135*out-.305*away,z=-.048*out-.105*away
+ old.visible=t<.38||t>=.66
+ model.spare.visible=t>=.43&&t<.66
+ const mag=old.visible?old:model.spare
+ mag.position.set(x,y,z);mag.rotation.z=twist
+ const pull=ramp(t,.753,.84)-ramp(t,.84,.89)
+ const bolt=model.getObjectByName('bolt')
+ bolt.position.x=-(w===5?.155:.13)*pull
+ const grip=ramp(t,.018,.13)-ramp(t,.88,.983)
+ const handle=ramp(t,.65,.76)-ramp(t,.87,.976)
+ const target=new T.Vector3(.075-z,-.164,.307)
+ // Follow the curved magazine through the same rotation as its mesh.
+ target.y=y-.164*Math.cos(twist)+.307*Math.sin(twist)
+ target.z=x+.307*Math.cos(twist)+.164*Math.sin(twist)
+ target.lerp(new T.Vector3(.153,.108,.24+bolt.position.x),handle)
+ target.x+=.094*Math.sin(handle*Math.PI)+.055*away*Math.sin(Math.PI*ramp(t,.38,.43))
+ wrist.lerp(target,grip)
+ return {wrist,lift,roll:out*.12+handle*.33,grip}
+}
 function carryPose(g,p,blend,swing,attack,aid,reload,reach){
  const w=g.w,gun=w>=3&&w<=5,long=gun&&w>=4,blade=w===1||w===2
  const item=g.item,slot=g.mounts[w]
+ const pose=gun?reloadPose(item,w,reload):null
+ g.reloadProgress=reload
  const up=p.id===id?ads:p.aiming
  g.raise+=((up&&!p.swap&&!p.reload&&!p.use&&w?1:0)-g.raise)*blend
  const a=g.raise
- const travel=p.swap?(p.stowing?1-p.swap/14:p.swap/14):0
+ const swap=p.swap?Math.max(0,p.swap-T.MathUtils.clamp((performance.now()-g.swapStamp)/40,0,1)):0
+ const travel=p.swap?(p.stowing?1-swap/14:swap/14):0
  const motion=Math.min(1,travel/.73)
  const f=motion*motion*(3-2*motion)
  const contact=Math.min(1,(1-travel)/.27)
@@ -379,8 +439,8 @@ function carryPose(g,p,blend,swing,attack,aid,reload,reach){
  const tilt=(p.id===id?pitch:p.pitch||0)*a
  item.scale.setScalar(mounts[w]?.[4]||1)
  if(gun){
-  item.position.set(long?-.217:-.336+.145*a,1.03+.35*a-.115*reload,.335+.112*a)
-  item.rotation.set(.57*(1-a)+tilt-.135*attack+.23*reload,(long?.71:.21)*(1-a),-.13*(1-a)+.68*reload,'YXZ')
+  item.position.set(long?-.217:-.336+.145*a,1.03+.35*a+.135*pose.lift,.335+.112*a+.055*pose.lift)
+  item.rotation.set(.57*(1-a-pose.lift)+tilt-.135*attack,(long?.71:.21)*(1-a)+.25*pose.lift,-.13*(1-a)-.24*pose.lift-pose.roll,'YXZ')
  }else if(blade){
   item.position.set(-.42+.204*wave,.803+.362*a+.31*wave,.238+.17*a+.23*wave)
   item.rotation.set(.89*(1-a)-.38*a-1.6*wave+tilt,-.36+.32*a+.72*wave,.37-.68*wave,'YXZ')
@@ -392,8 +452,8 @@ function carryPose(g,p,blend,swing,attack,aid,reload,reach){
   const pos=slot.position.clone()
   if(slot.parent!==g)pos.applyQuaternion(slot.parent.quaternion).add(slot.parent.position)
   item.position.lerp(pos,f)
-  item.position.x+=(long?(w===5?.48:-.41):blade?.06:-.138)*arc
-  item.position.y+=(long?.46:.18)*arc
+  item.position.x-=(long?.37:.115)*arc
+  item.position.y+=(long?.32:.18)*arc
   item.quaternion.slerp(slot.parent===g?slot.quaternion:slot.parent.quaternion.clone().multiply(slot.quaternion),f)
  }
  const hand=(x,y,z)=>new T.Vector3(x,y,z).multiplyScalar(item.scale.x).applyQuaternion(item.quaternion).add(item.position)
@@ -401,11 +461,22 @@ function carryPose(g,p,blend,swing,attack,aid,reload,reach){
  const left=new T.Vector3(.415,.713,.105-.22*swing)
  if(w){
   const grip=hand(-.012,gun?-.095:-.02,w===3?-.069:-.02)
-  const assist=hand(.04,-.045,long?.31-.19*reload:.02)
-  const transfer=w===5||blade
-  if(transfer)left.lerp(grip,Math.min(1,f*2.7)*contact)
-  right.lerp(grip,transfer?Math.max(0,1-f*1.65):contact)
-  if(long||w>=6||w===3&&a)left.lerp(assist,(w===3?a:1)*(1-f))
+  const assist=long||reload?hand(...pose.wrist.toArray()):hand(.067,-.076,.016)
+  // Move the gun with both hands instead of stretching the forearms.
+  if(gun&&!f){
+   const constrain=(point,shoulder,weight)=>{
+    const delta=shoulder.clone().sub(point),d=delta.length()
+    if(d<=.602)return
+    delta.multiplyScalar(weight*(1-.602/d))
+    item.position.add(delta);grip.add(delta);assist.add(delta)
+   }
+   for(let pass=0;pass<3;pass++){
+    constrain(assist,g.limbs[3].position,long?1:Math.max(a,pose.lift))
+    constrain(grip,g.limbs[1].position,1)
+   }
+  }
+  right.lerp(grip,contact)
+  if(long||w>=6||w===3)left.lerp(assist,(w===3?Math.max(a,pose.lift):1)*(1-ramp(f,0,.38)))
  }
  bend(g.limbs[1],right,-1);bend(g.limbs[3],left,1)
 }
@@ -981,28 +1052,28 @@ const wristShape=profile([[-.5,.087,.08],[-.23,.093,.083],[.36,.059,.055],[.5,.0
 function gripRig(w){
  if(grips.has(w))return grips.get(w)
  const rig=new T.Group(),leather=0x392f2a,skin=0xc17a50
- rig.add(weapon(w))
+ rig.weapon=weapon(w);rig.add(rig.weapon)
+ rig.arms=[]
  for(const side of [-1,1]){
   const support=side===1,rifle=w===4||w===5
-  if(support&&w&&!rifle&&w<6)continue
+  if(support&&(w===1||w===2))continue
   const hand=new T.Group()
   rig.add(hand)
   if(support)rig.support=hand
   const palm=new T.Vector3(support?(rifle?.045:w?.11:.57):w>=6?-.1:-.035,
    !w?0:w>=6?-.07:support?-.025:w<3?-.034:-.1,support&&rifle?.455:w===3?-.077:-.025)
-  const elbow=new T.Vector3(support?(w?.46:.76):-.24,-.31,-.54)
-  const axis=palm.clone().sub(elbow)
+  const sections=[]
   function section(color,t,length,shape,width=1){
-   const pos=elbow.clone().lerp(palm,t)
-   const mesh=part(hand,color,pos.x,pos.y,pos.z,width,length,width,shape)
-   mesh.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),axis.clone().normalize())
+   const mesh=part(hand,color,0,0,0,width,1,width,shape)
+   sections.push({mesh,t,length})
   }
-  section(skin,.5,axis.length(),wristShape)
-  section(0x285451,.16,axis.length()*.42,tube,.218)
+  section(skin,.5,-1,wristShape)
+  section(0x285451,.16,-.42,tube,.218)
   section(0x467772,.36,.056,tube,.216)
   section(leather,.83,.078,tube,.153)
   section(support?gold:ink,.85,.014,tube,.16)
   const fist=new T.Group()
+  rig.arms.push({fist,palm,hand,sections,support,rifle})
   hand.add(fist);fist.position.copy(palm)
   if(support&&rifle)fist.rotation.z=-1.38
   else if(w===1||w===2)fist.rotation.x=Math.PI/2
@@ -1017,6 +1088,30 @@ function gripRig(w){
  }
  grips.set(w,rig)
  return rig
+}
+// Keep elbows below and outside the camera, independent of weapon roll.
+function viewArms(rig,w,pose,travel,raise){
+ const inverse=firstWeapon.quaternion.clone().invert()
+ for(const {fist,palm,hand,sections,support,rifle} of rig.arms){
+  const elbow=new T.Vector3(support?-.48:.46,-.57,-.19)
+  elbow.sub(firstWeapon.position).applyQuaternion(inverse)
+  fist.position.copy(palm)
+  if(support&&pose){
+   fist.position.copy(pose.wrist)
+   const retreat=rifle?ramp(travel,0,.4):1-Math.max(raise,pose.lift)
+   if(!rifle&&!pose.lift)fist.position.set(.079,-.096,-.01)
+   fist.position.lerp(elbow,retreat*.94)
+   fist.rotation.z=rifle?-1.38+pose.grip*1.28:-.37
+   hand.visible=retreat<.94
+  }
+  const dir=fist.position.clone().sub(elbow),distance=dir.length()
+  dir.normalize()
+  for(const {mesh,t,length} of sections){
+   mesh.position.copy(elbow).lerp(fist.position,t)
+   mesh.scale.y=length<0?-length*distance:length
+   mesh.quaternion.setFromUnitVectors(T.Object3D.DEFAULT_UP,dir)
+  }
+ }
 }
 firstWeapon.position.set(.31,-.28,-.61);firstWeapon.rotation.y=Math.PI
 let yaw=start.a-Math.PI,pitch=.18,keys=new Set(),free=true,locked=false,dirty=false,hitUntil=0
@@ -1188,6 +1283,7 @@ function showOutfit(player){
  if(m.joint)copy.children[m.children.indexOf(m.joint)].quaternion.copy(m.joint.quaternion)
   copy.visible=m.visible;copy.position.copy(m.position);copy.quaternion.copy(m.quaternion);copy.scale.copy(m.scale)
  })
+ if(player.w>=3&&player.w<=5)reloadPose(mannequin.children[player.children.indexOf(player.item)],player.w,player.reloadProgress||0)
  portraitCam.right=1.22*ratio;portraitCam.left=-portraitCam.right
  portraitCam.updateProjectionMatrix()
  if(portrait.width!==Math.round(620*ratio))portraitRenderer.setSize(Math.round(620*ratio),620,false)
@@ -1466,7 +1562,13 @@ socket.onmessage=e=>{
  counter.querySelector('strong').textContent=String(me.mag).padStart(2,'0')
  counter.querySelector('span').textContent='/ '+me.reserve
  counter.lastElementChild.firstElementChild.style.transform='scaleX('+(me.reload?1-me.reload/spec.ticks:me.mag/spec.capacity)+')'
- if(previous&&!!previous.reload!==!!me.reload)sound(1)
+ if(me.reload){
+  const ticks=guns[me.w].ticks
+  const from=previous?.w===me.w&&previous.reload?1-previous.reload/ticks:-1
+  const to=1-me.reload/ticks
+  const cues=me.w===3?[.12,.31,.59,.69,.86]:[.14,.26,.54,.65,.76,.88]
+  for(const cue of cues)if(from<cue&&to>=cue)sound(1, cue>.6?.88:.51)
+ }
  }
  if(!me.w||me.dead){ads=false;kick=0}
  const item=pickup(me,packet.loot,packet.ammo,packet.medical)
@@ -1505,6 +1607,8 @@ socket.onmessage=e=>{
  }
  }
  syncMounts(g,p)
+ if(g.target?.reload!==p.reload)g.reloadStamp=performance.now()
+ if(g.target?.swap!==p.swap||g.target?.stowing!==p.stowing)g.swapStamp=performance.now()
  g.target=p
  for(const {mask,mark,cut,side} of g.marks){
  const match=!side||side===p.side
@@ -1591,7 +1695,7 @@ renderer.setAnimationLoop(t=>{
  g.limbs.forEach((l,i)=>l.rotation.x=(i===0||i===3?1:-1)*swing)
  const reach=Math.sin((p.gesture||0)*Math.PI/10)
  const aid=p.use?Math.sin(Math.PI*p.time/(p.use===1?40:23)):0
- const reload=p.reload?Math.sin(Math.PI*p.reload/guns[p.w].ticks):0
+ const reload=p.reload?1-(p.reload-T.MathUtils.clamp((t-g.reloadStamp)/40,0,1))/guns[p.w].ticks:0
  const attack=Math.max(0,((g.attack||0)-t)/220)
  carryPose(g,p,blend,swing,attack,aid,reload,reach)
  g.scale.y+=((p.c?.68:1)-g.scale.y)*blend
@@ -1630,17 +1734,18 @@ renderer.setAnimationLoop(t=>{
  me.visible=distance>.48&&!p.dead
  firstWeapon.visible=!third&&!p.dead
  const strike=Math.max(0,((me.attack||0)-t)/220)
- const loading=p.reload?Math.sin(Math.PI*p.reload/guns[p.w].ticks):0
+ const rig=firstWeapon.children[0]
+ const action=!p.use&&p.w>=3?reloadPose(rig.weapon,p.w,me.reloadProgress):null
+ const loading=action?.lift||0
  const equip=me.travel||Math.sin(p.gesture*Math.PI/10),aid=p.use?Math.sin(Math.PI*p.time/(p.use===1?40:23)):0
  const blade=!p.use&&(p.w===1||p.w===2)
- const support=firstWeapon.children[0]?.support
- if(support)support.position.set(.03*loading,-.16*loading,-.29*loading)
  const low=p.w&&!p.use?1-me.raise:0
- firstWeapon.rotation.x=-(blade?-.38:.285)*low+strike*(p.w>=3?.16:-1.04)-loading*.48-.47*equip+(blade?.18:0)
- firstWeapon.rotation.z=-.16*low+.43*equip+loading*.73+aid*Math.sin(t*.021)*.4
- firstWeapon.rotation.y=Math.PI+(.19*equip+.25*aid)+(blade?.37:.53)*low
+ firstWeapon.rotation.x=-(blade?-.38:.285)*low+strike*(p.w>=3?.16:-1.04)+loading*.36-.47*equip+(blade?.18:0)
+ firstWeapon.rotation.z=-.16*low+.43*equip+loading*.46+(action?.roll||0)+aid*Math.sin(t*.021)*.4
+ firstWeapon.rotation.y=Math.PI+(.19*equip+.25*aid)+(blade?.37:.53)*low+loading*(p.w===3?.18:.41)
  const pistolOffset=p.w===3&&!p.use?.115*(1-zoom):0
- firstWeapon.position.set(.31*(1-zoom)-.24*aid+.19*equip,-.28+.057*zoom+.046*low-.14*loading-.64*equip+.16*aid,-.66-.14*zoom-pistolOffset-(p.w<3?.28:0)*strike+kick*.8)
+ firstWeapon.position.set(.31*(1-zoom)-.24*aid+.19*equip-.07*loading,-.28+.057*zoom+.046*low+.19*loading-.64*equip+.16*aid,-.66-.14*zoom-pistolOffset-.16*loading-(p.w<3?.28:0)*strike+kick*.8)
+ if(firstWeapon.visible)viewArms(rig,p.w,action,me.travel,me.raise)
  ray.at(distance,camera.position)
  camera.rotation.set(-tilt+flash*.038,heading,flash*.04*Math.sin(t*.043),'YXZ')
  aim.style.left=aim.style.top='50%'

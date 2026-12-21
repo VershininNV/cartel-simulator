@@ -27,11 +27,17 @@ export function weapon(w){
 function build(w){
  const root=new T.Group(),g=new T.Group()
  root.add(g);g.rotation.y=-Math.PI/2
+ let parent=g
+ function moving(name){
+  const group=new T.Group()
+  group.name=name;g.add(group)
+  return group
+ }
  const steel=0xa9b8c5,bright=0xe6e5d7,dark=0x23252a,wood=0x994825,gold=0xf5b839,brass=0xc58a38
  const add=(geo,c,x,y,z=0)=>{
  const metal=[steel,bright,dark,gold,brass].includes(c)
  const m=new T.Mesh(geo,new T.MeshStandardMaterial({color:c,flatShading:true,metalness:metal?.26:.03,roughness:metal?.34:.78}))
- m.position.set(x,y,z);m.castShadow=true;g.add(m);return m
+ m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m
  }
  function block(c,x,y,l,h,d,z=0,r=0){
   const bevel=Math.min(l,h,d)*.15
@@ -93,17 +99,30 @@ function build(w){
  if(w===3){
  shape(wood,[[-.055,.046],[.06,.02],[-.01,-.14],[-.025,-.235],[-.152,-.23],[-.125,-.09]],.088)
  rod(brass,-.074,-.105,.096,.014,0,true)
- shape(steel,[[-.084,.01],[-.033,.135],[.238,.146],[.23,-.024],[.052,-.057]],.082)
+ shape(steel,[[-.084,.01],[-.033,.135],[.048,.148],[.048,-.057]],.082)
+ block(steel,.141,.15,.212,.025,.076)
+ block(steel,.135,-.026,.218,.029,.078)
+ block(steel,.233,.061,.038,.181,.078)
  rod(steel,.36,.103,.31,.043)
  rod(dark,.516,.103,.005,.028)
  rod(steel,.31,.05,.18,.015)
+ parent=moving('crane')
+ rod(steel,.205,-.014,.06,.021)
+ rod(steel,.212,-.002,.136,.012).rotation.z=0
+ parent=moving('cylinder')
  rod(dark,.132,.066,.16,.082)
  rod(bright,.132,.066,.152,.083)
  for(let j=0;j<6;j++){
   const a=j*Math.PI/3
   rod(0x878e96,.147,.066+.073*Math.cos(a),.105,.015,.073*Math.sin(a))
-  rod(brass,.055,.066+.054*Math.cos(a),.008,.013,.054*Math.sin(a))
+ rod(0x151619,.051,.066+.054*Math.cos(a),.006,.016,.054*Math.sin(a))
  }
+ parent=moving('rounds')
+ for(let j=0;j<6;j++){
+  const a=j*Math.PI/3
+  rod(brass,.083,.066+.054*Math.cos(a),.078,.013,.054*Math.sin(a))
+ }
+ parent=g
  rod(steel,.455,.103,.015,.046)
  for(const s of [-1,1]){
   block(dark,-.023,.148,.046,.023,.013,s*.024)
@@ -146,11 +165,20 @@ function build(w){
  block(stock,.465,.067,.228,.102,.117)
  block(stock,.453,.142,.222,.062,.084)
  for(const x of [.355,.574])block(metal,x,.086,.018,.152,.121)
+ block(dark,.167,.105,.232,.029,.009,-.055)
+ parent=moving('bolt')
+ block(trim,.238,.106,.086,.036,.034,-.062)
+ rod(metal,.24,.108,.085,.014,-.094,true)
+ block(trim,.24,.108,.054,.03,.024,-.137)
+ parent=moving('magazine')
  shape(metal,[[.147,.004],[.273,.004],[.303,-.11],[.37,-.195],[.446,-.25],[.38,-.34],[.272,-.261],[.193,-.15]],.087)
  for(const s of [-1,1]){
  for(const x of [.195,.226,.257]){
  shape(trim,[[x,-.018],[x+.009,-.018],[x+.04,-.127],[x+.105,-.211],[x+.154,-.245],[x+.147,-.254],[x+.092,-.218],[x+.03,-.13]],.006,s*.046)
  }
+ }
+ parent=g
+ for(const s of [-1,1]){
  block(trim,.13,.086,.266,.018,.016,s*.063)
  for(const x of [-.04,.04,.305])rod(trim,x,.036,.012,.011,s*.06,true)
  }
