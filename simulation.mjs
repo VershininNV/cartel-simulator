@@ -4,7 +4,7 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function spawn(id){
  const home=villas.find(v=>v.id===id)
  const [x,z]=home?home.point(0,-4):[((id-1)%5-2)*1.6,Math.floor((id-1)/5)*2]
- return {id,x,z,a:home?.angle??Math.PI,y:0,v:0,c:false,hp:100,protection:[0,0],worn:[false,false],w:0,swap:0,stowing:false,queued:null,delay:0,dead:0,mag:0,rounds:Object.fromEntries(Object.keys(calibers).map(k=>[k,0])),mags:{},packing:0,packTicks:0,exchange:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,...Array(15).fill(null)],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
+ return {id,x,z,a:home?.angle??Math.PI,y:0,v:0,c:false,hp:100,protection:[0,0],worn:[false,false],w:0,inspect:0,swap:0,stowing:false,queued:null,delay:0,dead:0,mag:0,rounds:Object.fromEntries(Object.keys(calibers).map(k=>[k,0])),mags:{},packing:0,packTicks:0,exchange:0,reload:0,leg:0,arm:0,wounds:0,bag:[0,...Array(15).fill(null)],med:[0,0,0],use:0,time:0,gesture:0,cuts:0,holes:0,bleed:0,side:1,hitZone:0}
 }
 function starterMag(p,w){
  const [a,b]=magSlots(w)
@@ -37,6 +37,7 @@ export function move(p,dx,dz,r=.33){
 let obstacles=[]
 const buildObstacles=()=>solids.map(([x,z,w,d,h,b=0,kind])=>{
  const box=new Box3(new Vector3(x-w/2,b,z-d/2),new Vector3(x+w/2,h,z+d/2))
+ box.surface=kind||'stone'
  box.resistance=kind==='wood'?.41:kind==='plaster'?2.9:Infinity
  return box
 })
@@ -47,23 +48,32 @@ const zones=[
 function trace(p,a,pitch,targets){
  const ray=new Ray(new Vector3(p.x,eye(p),p.z),new Vector3(Math.sin(a),-Math.tan(pitch),Math.cos(a)).normalize())
  const point=new Vector3(),box=new Box3(),up=new Vector3(0,1,0)
- let range=p.w===15?110:45,target,zone=0,side=1
+ let range=p.w===15?110:45,target,zone=0,side=1,stop
  const spec=guns[p.w],cover=[]
  for(const b of obstacles){
   if(!ray.intersectBox(b,point))continue
   const entry=b.containsPoint(ray.origin)?0:point.distanceTo(ray.origin)
   if(entry>=range)continue
-  if(!spec||!Number.isFinite(b.resistance)){range=entry;continue}
+  if(!spec||!Number.isFinite(b.resistance)){range=entry;stop=b;continue}
   let exit=Infinity
   for(const key of ['x','y','z']){
    const dir=ray.direction[key]
    if(dir)exit=Math.min(exit,((dir>0?b.max:b.min)[key]-ray.origin[key])/dir)
   }
-  cover.push({entry,cost:.08+b.resistance*(exit-entry)})
+  cover.push({entry,box:b,cost:.08+b.resistance*(exit-entry)})
  }
  for(let d=.2;d<range;d+=.2){
  ray.at(d,point)
- if(point.y<elevation(point.x,point.z)){range=d;break}
+ if(point.y<elevation(point.x,point.z)){
+  let low=d-.2
+  range=d;stop='sand'
+  for(let i=0;i<7;i++){
+   const mid=(low+range)/2;ray.at(mid,point)
+   if(point.y<elevation(point.x,point.z))range=mid
+   else low=mid
+  }
+  break
+ }
  }
  for(const q of targets){
  if(q===p||q.dead||dist(p,q)>range+1)continue
@@ -79,18 +89,34 @@ function trace(p,a,pitch,targets){
  }
  }
  let scale=1,pen=spec?.pen||0
+ const marks=[]
+ function contact(distance,b){
+  if(distance<.01||marks.length>=4)return
+  ray.at(distance,point)
+  let axis=2
+  if(b!=='sand'){
+   let best=Infinity
+   for(let i=0;i<3;i++)for(const sign of [-1,1]){
+    const gap=Math.abs(point.getComponent(i)-(sign>0?b.max:b.min).getComponent(i))
+    if(gap<best){best=gap;axis=sign*(i+1)}
+   }
+  }
+  marks.push([Math.round(point.x*1000),Math.round(point.y*1000),Math.round(point.z*1000),axis,b.surface||'sand'])
+ }
  if(spec){
   const falloff=d=>1-(1-spec.minimum)*Math.min(1,Math.max(0,d-spec.near)/((p.w===15?110:45)-spec.near))
-  for(const {entry,cost} of cover.sort((a,b)=>a.entry-b.entry)){
+  for(const {entry,cost,box} of cover.sort((a,b)=>a.entry-b.entry)){
    if(entry>=range)break
-   if(cost>=pen*falloff(entry)){target=undefined;range=entry;break}
+   contact(entry,box)
+   if(cost>=pen*falloff(entry)){target=undefined;range=entry;stop=null;break}
    scale*=1-.72*cost/pen
    pen-=cost
   }
+  if(!target&&stop)contact(range,stop)
   scale*=falloff(range)
   pen*=falloff(range)
  }
- return {range:range*Math.cos(pitch),target,zone,side,scale,pen}
+ return {range:range*Math.cos(pitch),target,zone,side,scale,pen,marks}
 }
 // Routes use villa-local metres. Each civilian can retrace the route home.
 function household(v){
@@ -290,6 +316,9 @@ export function createWorld(players){
  if(result)return
  if(p.dead){if(!--p.dead)Object.assign(p,spawn(p.id));return}
  if(p.delay)p.delay--
+ if(p.inspect)p.inspect--
+ if(input.ads||input.f||input.hold||input.e||input.r||input.transfer||input.cmd!=null&&input.cmd!==800)p.inspect=0
+ if(input.cmd===800&&p.w&&!p.swap&&!p.time&&!p.reload&&!p.packing&&!input.ads&&!input.f&&!input.hold)p.inspect=p.inspect?0:75
  if(p.swap&&!--p.swap){
  const next=p.queued
  p.queued=null
@@ -425,17 +454,18 @@ export function createWorld(players){
  let range=p.w?2.45:1.55,target,zone=2,side=1
  let damage=spec?.damage??[15,40,55][p.w]
  if(spec?.pellets){
- const hits=new Map()
+ const hits=new Map(),marks=[]
  for(let j=0;j<spec.pellets;j++){
  const radius=spec.spread*Math.sqrt(j/spec.pellets)*(p.aiming?.8:1)
  const hit=trace(p,a+radius*Math.cos(j*2.4),pitch+radius*Math.sin(j*2.4),targets)
+ marks.push(...hit.marks)
  if(!j)range=hit.range
  if(!hit.target)continue
  if(!hits.has(hit.target))hits.set(hit.target,{...hit,damage:0})
  hits.get(hit.target).damage+=spec.damage*hit.scale
  }
- for(const hit of hits.values())resolveHit(hit)
- if(!hits.size)resolveHit({range,zone,side})
+ for(const hit of hits.values())resolveHit({...hit,marks:marks.splice(0)})
+ if(!hits.size)resolveHit({range,zone,side,marks})
  return
  }
  if(gun){
@@ -457,7 +487,7 @@ export function createWorld(players){
  target=q;range=d
  }
  resolveHit({range,target,zone,side,damage})
- function resolveHit({range,target,zone,side,damage,pen}){
+ function resolveHit({range,target,zone,side,damage,pen,marks}){
  if(target?.guard){
   target.hp-=Math.round(damage*(zone===1?1.8:1))
   if(target.hp<=0)target.dead=competitive?-1:750
@@ -476,7 +506,7 @@ export function createWorld(players){
  release(target);target.dead=75;target.time=target.use=target.reload=0
  }
  }else if(target)target.dead=300
- events.push([p.id,gun,!!target,range,pitch,target?.id||0,zone,p.w,!!target?.dead,side])
+ events.push([p.id,gun,!!target,range,pitch,target?.id||0,zone,p.w,!!target?.dead,side,marks])
  }
  }
  function residents({v,people},intruders){

@@ -5,6 +5,7 @@ import {createWorld,spawn} from './simulation.mjs'
 import {configure,villas} from './world.mjs'
 import {randomUUID} from 'node:crypto'
 const files={'/lobby.mjs':'lobby.mjs','/sky.mjs':'sky.mjs','/':'index.html','/game.mjs':'game.mjs','/world.mjs':'world.mjs','/models.mjs':'models.mjs'}
+files['/gunfx.mjs']='gunfx.mjs'
 for(const f of ['three.module.js','three.core.js']) files['/'+f]='node_modules/three/build/'+f
 const server=http.createServer(async(req,res)=>{
  const file=Object.hasOwn(files,req.url)&&files[req.url]

@@ -2,6 +2,7 @@ import * as T from './three.module.js'
 import {socket,id,start,origin} from './lobby.mjs'
 import {calibers,magGun,magSlots,freeMag,bestMag,houseAmmo,weaponIds,isWeapon,captureRadius,captureTicks,inZone,stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
 import {createSky} from './sky.mjs'
+import {createGunFX} from './gunfx.mjs'
 import {weapon,profile} from './models.mjs'
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.1,220)
 scene.background=new T.Color(0x97d6de)
@@ -509,6 +510,10 @@ function carryPose(g,p,blend,swing,attack,aid,reload,reach){
   item.position.set(-.075,1.1+.2*aid,.405)
   item.rotation.set(0,.35,aid*.45)
  }
+ if(g.inspect){
+  item.position.lerp(new T.Vector3(-.2,1.272,.38),g.inspect)
+  item.quaternion.slerp(new T.Quaternion().setFromEuler(new T.Euler(-.26,long?1.23:.86,g.turn*.79,'YXZ')),g.inspect)
+ }
  if(slot&&f){
   const pos=slot.position.clone()
   if(slot.parent!==g)pos.applyQuaternion(slot.parent.quaternion).add(slot.parent.position)
@@ -680,7 +685,7 @@ function resident(v,r){
   body(ink,0,1.824,.2,.445,.049,.327,anatomy.plate)
   armor(g,colors[v.site])
   body(gold,0,1.88,.254,.096,.082,.034,stone)
-  const gun=weapon(3);gun.position.set(0,-.63,.05);gun.rotation.x=1.57;g.limbs[1].add(gun)
+  const gun=weapon(3);gun.position.set(0,-.63,.05);gun.rotation.x=1.57;g.limbs[1].add(gun);g.item=gun
   g.signal=body(0xff4029,0,2.4,0,.09,.38,.09)
   g.dot=body(gold,0,2.1,0,.1,.1,.1)
   sentries.set(-(v.id*10+r),g)
@@ -1236,6 +1241,8 @@ makeIcons()
 bakeTown()
 const sky=createSky(scene,ambient,sun,part,stone,houses)
 const clockOrigin=origin
+const gunFX=createGunFX(scene)
+const activeModel=g=>g===actors.get(id)&&firstWeapon.visible?firstWeapon.children[0]?.weapon:g.item
 const slotButtons=Array.from({length:stockLimit.length},(_,i)=>{
  if(i>=8&&!isWeapon(i))return null
  const b=document.createElement('button');(isWeapon(i)?document.querySelector('#belt'):slots).append(b)
@@ -1530,6 +1537,7 @@ onkeydown=e=>{
  if(e.shiftKey&&/^Digit[1-5]$/.test(e.code)){choose(10+Number(e.code.slice(-1)));return}
  if(/^Digit[0-7]$/.test(e.code)){choose(Number(e.code.slice(-1)));return}
  if(!bag.hidden){if(e.code==='KeyR')send('KeyR');return}
+ if(e.code==='KeyH'){if(!orbit&&!ads&&!firing)send(800);return}
  if(e.code==='KeyE'&&nearest&&!e.shiftKey){
  if(nearest.pack||nearest.items.some(([k])=>armorId(k)&&actors.get(id)?.target.protection[k-9])||nearest.items.some(([k])=>isWeapon(k)&&actors.get(id)?.target.bag[k]!=null))toggleBag(true)
  else send({take:nearest.id,slot:0})
@@ -1715,7 +1723,7 @@ socket.onmessage=e=>{
  let prompt=""
  if(!watching){
  if(me.dead||me.time||me.reload||me.packing||!guns[me.w]?.auto)firing=false
- menu.hidden=true;hud.hidden=false;aim.hidden=orbit||!bag.hidden
+ menu.hidden=true;hud.hidden=false;aim.hidden=orbit||!bag.hidden||!!me.inspect
  refreshBag(me)
  radar.hidden=false
  injury.textContent=me.dead?'':[me.leg?'Нога · скорость снижена '+Math.ceil(me.leg/25)+' с':'',me.arm?'Рука · атаки медленнее '+Math.ceil(me.arm/25)+' с':''].filter(Boolean).join('   /   ')
@@ -1777,6 +1785,11 @@ socket.onmessage=e=>{
  }
  }
  syncMounts(g,p)
+ if(g.target?.inspect!==p.inspect)g.inspectStamp=performance.now()
+ if((p.w===3||p.w===14)&&p.reload){
+  const at=Math.round(guns[p.w].ticks*.67)
+  if(p.reload<=at&&g.target?.reload>at)g.eject=guns[p.w].capacity-p.mag
+ }
  if(g.target?.reload!==p.reload)g.reloadStamp=performance.now()
  if(g.target?.swap!==p.swap||g.target?.stowing!==p.stowing)g.swapStamp=performance.now()
  g.target=p
@@ -1788,7 +1801,7 @@ socket.onmessage=e=>{
  }
  for(const [key,g] of actors)if(!data.some(p=>p.id===key)){scene.remove(g);actors.delete(key)}
  const shotReports=new Set()
- for(const [who,gun,hit,range,angle,victim,zone,weaponId,fatal,side] of packet.events){
+ for(const [who,gun,hit,range,angle,victim,zone,weaponId,fatal,side,marks] of packet.events){
  const struck=actors.get(victim)
  if(struck){
  const v=struck.target,volume=1/(1+Math.hypot(me.x-v.x,me.z-v.z)*.19)
@@ -1804,20 +1817,30 @@ socket.onmessage=e=>{
  g.attack=performance.now()+220
  if(who===id&&hit)hitUntil=g.attack
  if(gun){
+ if(marks)for(const contact of marks)gunFX.impact(contact,!!guns[weaponId]?.pellets)
  if(guns[weaponId]?.pellets){
   if(shotReports.has(who))continue
   shotReports.add(who)
  }
  const shooter=g.target
+ const model=activeModel(g)
+ let muzzle
+ if(model&&guns[weaponId]&&(g.w===weaponId||who<0)){
+  muzzle=gunFX.fire(model,weaponId,T.MathUtils.clamp((1.64-ambient.intensity)/1.05,0,1))
+  if(weaponId===13)g.pumpAt=performance.now()+262
+ }
  sound(weaponId,1/(1+Math.hypot(me.x-shooter.x,me.z-shooter.z)*.12))
  if(who===id){
  kick=Math.min(.18,kick+(guns[weaponId]?.pellets?.151:weaponId===12?.042:weaponId===15?.13:shooter.w===4?.108:.062)*(1-.42*zoom))
  pitch=Math.max(-1.15,pitch-kick*.13)
  dirty=true
  }
- const p=g.target,beam=part(scene,0xffcb53,p.x+Math.sin(p.a)*range/2,eye(p)-Math.tan(angle)*range/2,p.z+Math.cos(p.a)*range/2,.024,.024,range/Math.cos(angle))
- beam.rotation.set(angle,p.a,0,'YXZ')
- setTimeout(()=>scene.remove(beam),85)
+ const p=g.target
+ const from=muzzle||new T.Vector3(p.x,eye(p),p.z)
+ const end=new T.Vector3(p.x+Math.sin(p.a)*range,eye(p)-Math.tan(angle)*range,p.z+Math.cos(p.a)*range)
+ const beam=part(scene,0xffcb53,0,0,0,.009,.009,from.distanceTo(end))
+ beam.position.lerpVectors(from,end,.5);beam.lookAt(end)
+ setTimeout(()=>scene.remove(beam),48)
  }
  }
  }
@@ -1826,6 +1849,7 @@ let last=0
 const ray=new T.Ray(),bounds=solids.map(([x,z,w,d,h,b=0])=>new T.Box3(new T.Vector3(x-w/2,b,z-d/2),new T.Vector3(x+w/2,h,z+d/2)))
 renderer.setAnimationLoop(t=>{
  const dt=(t-last)/1000,blend=1-Math.exp(-18*dt);last=t
+ gunFX.update(dt)
  flash*=Math.exp(-5*dt);hurt.style.opacity=flash
  if(kick>.0001){kick*=Math.exp(-10*dt);dirty=true}else kick=0
  if(dirty)send()
@@ -1872,7 +1896,15 @@ renderer.setAnimationLoop(t=>{
  const aid=p.use?Math.sin(Math.PI*p.time/(p.use===1?40:23)):0
  const reload=p.reload?1-(p.reload-T.MathUtils.clamp((t-g.reloadStamp)/40,0,1))/guns[p.w].ticks:0
  const attack=Math.max(0,((g.attack||0)-t)/220)
+ const progress=p.inspect?1-(p.inspect-T.MathUtils.clamp((t-g.inspectStamp)/40,0,1))/75:0
+ g.inspect=ramp(progress,0,.21)-ramp(progress,.8,1)
+ g.turn=.54-1.42*ramp(progress,.31,.63)+.97*ramp(progress,.74,.96)
  carryPose(g,p,blend,swing,attack,aid,reload,reach)
+ if(g.eject||g.pumpAt&&t>=g.pumpAt){
+  if(!p.dead&&g.eject&&(p.w===3||p.w===14))gunFX.eject(activeModel(g),p.w,g.eject)
+  if(!p.dead&&g.pumpAt&&p.w===13)gunFX.eject(activeModel(g),13,1)
+  g.pumpAt=g.eject=0
+ }
  g.scale.y+=((p.c?.68:1)-g.scale.y)*blend
  }
  if(watching){overhead(t);return}
@@ -1890,7 +1922,7 @@ renderer.setAnimationLoop(t=>{
  ray.direction.set(Math.sin(heading)*Math.cos(tilt),Math.sin(tilt),Math.cos(heading)*Math.cos(tilt))
  const scoped=p.w===15&&aiming&&zoom>.48
  aim.classList.toggle('scoped',scoped)
- const third=!scoped&&(orbit||view===2||(view===0&&!indoors(p)&&p.w<3))
+ const third=!scoped&&(orbit||view===2||(view===0&&!indoors(p)&&p.w<3&&!p.inspect))
  let distance=third?(orbit?3.5:4.7-zoom*2.35):0
  if(orbit)ray.origin.y=me.position.y+(p.c?.76:1.1)
  if(distance&&!orbit){
@@ -1923,6 +1955,12 @@ renderer.setAnimationLoop(t=>{
  firstWeapon.rotation.y=Math.PI+(.19*equip+.25*aid)+(blade?.37:.53)*low+loading*(sidearm(p.w)?.18:.41)
  const pistolOffset=sidearm(p.w)&&!p.use?.115*(1-zoom):0
  firstWeapon.position.set(.31*(1-zoom)-.24*aid+.19*equip-.07*loading,-.28+.057*zoom+.046*low+.19*loading-.64*equip+.16*aid,-.66-.14*zoom-pistolOffset-.16*loading-(p.w<3?.28:0)*strike+kick*.8)
+ if(me.inspect){
+  const compact=sidearm(p.w)||p.w===12
+  firstWeapon.position.lerp(new T.Vector3(compact?.18:.26,-.039,-(p.w===15?1.39:compact?.74:1.04)),me.inspect)
+  const rotation=new T.Euler(.12,Math.PI+1.23,.12+me.turn*1.04,'XYZ')
+  firstWeapon.quaternion.slerp(new T.Quaternion().setFromEuler(rotation),me.inspect)
+ }
  if(firstWeapon.visible)viewArms(rig,p.w,action,me.travel,me.raise)
  ray.at(distance,camera.position)
  camera.rotation.set(-tilt+flash*.038,heading,flash*.04*Math.sin(t*.043),'YXZ')

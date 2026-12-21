@@ -2,6 +2,37 @@ import assert from 'node:assert/strict'
 import {createWorld,spawn} from './simulation.mjs'
 import {edge,elevation,rocks,houses,gear,indoors,guns,magSlots,houseAmmo,solids} from './world.mjs'
 {
+ const shooter={...spawn(1),x:0,z:0,w:15,mag:5}
+ const size=solids.length
+ solids.push([0,-2,3,.6,3,0,'wood'],[0,-4,3,.4,3,0,'wall'])
+ const sim=createWorld(new Map([[1,shooter]]))
+ sim.tick(shooter,{cmd:800})
+ assert.equal(sim.snapshot().players[0].inspect,75)
+ sim.tick(shooter,{ads:true})
+ assert.equal(shooter.inspect,0)
+ sim.tick(shooter,{cmd:800})
+ sim.tick(shooter,{a:Math.PI,f:true})
+ assert.equal(shooter.inspect,0)
+ const [wood,wall]=sim.snapshot().events[0][10]
+ assert.deepEqual(wood.slice(2),[-1700,3,'wood'])
+ assert.deepEqual(wall.slice(2),[-3800,3,'wall'])
+ Object.assign(shooter,{delay:0,w:14,mag:2})
+ sim.tick(shooter,{a:Math.PI,f:true})
+ const pelletHits=sim.snapshot().events[0][10]
+ assert.equal(pelletHits.length,guns[14].pellets)
+ assert.ok(pelletHits.every(hit=>hit[4]==='wood'))
+ Object.assign(shooter,{delay:0,w:11,mag:3})
+ sim.tick(shooter,{a:0,pitch:1,f:true})
+ const ground=sim.snapshot().events[0][10][0]
+ assert.equal(ground[4],'sand')
+ assert.ok(Math.abs(ground[1])<=2)
+ sim.tick(shooter,{cmd:800})
+ for(let i=0;i<75;i++)sim.tick(shooter,{})
+ assert.equal(shooter.inspect,0)
+ solids.length=size
+}
+console.log('OK: inspection, cancellation, cover impact positions, shotgun pattern and terrain')
+{
  const shooter={...spawn(1),w:5,mag:20,x:0,z:1}
  const p={...spawn(2),w:11,mag:1,x:0,z:0,mags:{24:0,29:2}}
  p.bag[11]=1;p.rounds[19]=10
