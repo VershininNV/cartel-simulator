@@ -1,6 +1,6 @@
 import * as T from './three.module.js'
 import {socket,id,start,origin} from './lobby.mjs'
-import {calibers,magGun,magSlots,freeMag,bestMag,houseAmmo,weaponIds,isWeapon,captureRadius,captureTicks,inZone,stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
+import {calibers,magGun,magSlots,freeMag,bestMag,houseAmmo,weaponIds,isWeapon,captureRadius,captureTicks,inZone,stockLimit,station,depot,villas,onLot,edge,elevation,rocks,houses,solids,gear,names,indoors,posture,eye,cacti,guns,pickup,ammoAmount,maxReserve,supplies,treatment,withinReach} from './world.mjs'
 import {createSky} from './sky.mjs'
 import {createGunFX} from './gunfx.mjs'
 import {weapon,profile} from './models.mjs'
@@ -481,6 +481,30 @@ function pumpCycle(model,pose,delay,reload){
  model.getObjectByName("bolt").position.x=shift*.69
  pose.wrist.z+=shift
 }
+function animateMovement(g,p,dt,t,blend,speed){
+ const flat=p.flat||0
+ g.run=(g.run||0)+(+!!p.sprint-(g.run||0))*blend
+ g.walk=(g.walk||0)+(Math.min(1,speed*2)-(g.walk||0))*blend
+ g.phase=(g.phase||0)+Math.min(.06,dt)*(13+6*g.run-5*flat)*g.walk
+ g.bob=Math.sin(g.phase)*g.walk*(1+g.run)
+ g.breath=Math.sin(t*.0028+p.id)*.008+Math.cos(2*g.phase)*.012*g.walk*(1+g.run)
+ let obstruction=0
+ if(p.w&&!p.dead){
+  const {ex,ey,ez}=posture(p),a=g.rotation.y
+  const probe=new T.Ray(new T.Vector3(p.x+ex,p.y+ey-.14,p.z+ez),new T.Vector3(Math.sin(a),-Math.tan(p.pitch||0),Math.cos(a)).normalize())
+  const hit=new T.Vector3(),length=sidearm(p.w)?.69:p.w===15?1.34:1.04
+  const sphere=new T.Sphere(probe.origin,length)
+  for(const box of bounds)if(box.intersectsSphere(sphere)&&probe.intersectBox(box,hit))
+   obstruction=Math.max(obstruction,1-ramp(hit.distanceTo(probe.origin),.32,length))
+ }
+ g.wall=(g.wall||0)+(obstruction-(g.wall||0))*blend
+ return (.57+.25*g.run)*g.bob/(1+g.run)*(1-.77*flat)
+}
+function bladeMotion(w,remaining,reverse){
+ const t=1-remaining,arc=Math.sin(Math.PI*t),cut=Math.sin((t-.45)*5)*arc*(reverse?-1:1)
+ return w===1?{sweep:cut*.19,lift:arc*.08,thrust:arc**3*.31,roll:cut*.46}
+ :{sweep:cut*.48,lift:arc*.19-cut*.13,thrust:arc*.14,roll:cut*1.14}
+}
 function carryPose(g,p,blend,swing,attack,aid,reload,reach){
  const w=g.w,gun=!!guns[w],long=gun&&!sidearm(w),blade=w===1||w===2
  const item=g.item,slot=g.mounts[w]
@@ -509,6 +533,25 @@ function carryPose(g,p,blend,swing,attack,aid,reload,reach){
  }else{
   item.position.set(-.075,1.1+.2*aid,.405)
   item.rotation.set(0,.35,aid*.45)
+ }
+ const lower=Math.max(g.run,g.wall)*(1-reload)
+ item.position.y+=g.breath-.11*lower
+ item.position.x+=g.bob*.021
+ item.position.z-=lower*.14
+ item.rotation.x+=lower*.79
+ item.rotation.y+=lower*.41
+ if(blade&&attack){
+  const m=bladeMotion(w,attack,g.reverse)
+  item.position.x-=m.sweep
+  item.position.y+=m.lift
+  item.position.z+=m.thrust*.55
+  item.rotation.y-=m.roll
+  item.rotation.z+=m.roll
+ }
+ if(p.flat){
+  item.position.y+=.36*p.flat
+  item.position.z-=.46*p.flat
+  item.rotation.x-=1.46*p.flat
  }
  if(g.inspect){
   item.position.lerp(new T.Vector3(-.2,1.272,.38),g.inspect)
@@ -580,6 +623,7 @@ function actor(p){
  part(g,wood,0,1.921,0,.638,.082,.6,tube)
  part(g,cream,0,1.961,0,.614,.02,.581,tube)
  g.hat=g.children.slice(hatStart)
+ g.headParts=g.children.filter(m=>m.position.y>1.41).map(m=>[m,m.position.clone(),m.rotation.x])
  limbs(g,shirt,jeans,skin,true)
  rigActor(g)
  g.marks=[]
@@ -1026,11 +1070,10 @@ function animateFor(model,duration,step){
 }
 function bleed(g,burst=false){
  const p=g.target,side=p.side||1
- const height=({1:1.59,2:1,4:.99,8:.4}[p.hitZone]||1)*(p.c?.68:1)
+ const height=({1:1.59,2:1,4:.99,8:.4}[p.hitZone]||1)
  const lateral=side*(p.hitZone===4?.42:.16)
- const x=g.position.x+Math.cos(p.a)*lateral+.23*Math.sin(p.a)
- const z=g.position.z-Math.sin(p.a)*lateral+.23*Math.cos(p.a)
- const y=g.position.y+height,speed=burst?1.65:.35,vx=(Math.random()-.5)*speed,vz=(Math.random()-.5)*speed
+ const {x,y,z}=g.localToWorld(new T.Vector3(lateral,height,.23))
+ const speed=burst?1.65:.35,vx=(Math.random()-.5)*speed,vz=(Math.random()-.5)*speed
  const floor=terrain(x,p.y,z),vy=burst?1.25:0
  const land=(vy+Math.sqrt(vy*vy+19.6*Math.max(0,y-floor)))/9.8
  const drop=part(scene,0x881e19,x,y,z,.046,.09,.046,stone)
@@ -1044,8 +1087,84 @@ function bleed(g,burst=false){
  }
  })
 }
+// Verlet particles in world coordinates. A braced torso carries the original meshes.
+function ragdoll(g,corpse,limbs,side){
+ const nodes=[],links=[],bones=[],step=1/90
+ const V=T.Vector3,delta=new V(),closest=new V()
+ const walls=bounds.filter(b=>b.distanceToPoint(corpse.position)<7)
+ function particle(pos,r){
+  const impulse=new V((side||1)*(.3+pos.y*.25),.25,-pos.y*1.35).applyAxisAngle(new V(0,1,0),g.rotation.y)
+  const point=corpse.localToWorld(pos.clone())
+  nodes.push({point,last:point.clone().addScaledVector(impulse,-step),r})
+  return point
+ }
+ function link(a,b){links.push([a,b,a.distanceTo(b)])}
+ const pelvis=particle(new V(0,.715,0),.21)
+ const chest=particle(new V(0,1.286,0),.23)
+ const head=particle(new V(0,1.66,0),.22)
+ const frame=[pelvis,chest,head,...limbs.map(m=>particle(m.position,m.joint?.14:.16))]
+ for(let i=1;i<frame.length;i++)for(let j=0;j<i;j++)link(frame[i],frame[j])
+ limbs.forEach((m,i)=>{
+  if(m.parent!==corpse)return
+  let root=frame[i+3]
+  for(const bone of m.joint?[m,m.joint]:[m]){
+   const len=m.joint?.31:.67
+   const end=particle(corpse.worldToLocal(bone.localToWorld(new V(0,-len,0))),.114)
+   link(root,end)
+   bones.push({bone,root,end})
+   root=end
+  }
+ })
+ function advance(){
+  for(const {point,last} of nodes){
+   delta.subVectors(point,last).multiplyScalar(.988)
+   last.copy(point);point.add(delta);point.y-=12*step*step
+  }
+  for(let pass=0;pass<6;pass++){
+   for(const [a,b,len] of links){
+    delta.subVectors(b,a).multiplyScalar(.5*(1-len/Math.max(.0001,a.distanceTo(b))))
+    a.add(delta);b.sub(delta)
+   }
+   for(const {point,last,r} of nodes){
+    const floor=elevation(point.x,point.z)+r
+    let friction=point.y<=floor
+    point.y=Math.max(point.y,floor)
+    for(const box of walls){
+     box.clampPoint(point,closest)
+     delta.subVectors(point,closest)
+     if(delta.lengthSq()>=r*r)continue
+     if(!delta.lengthSq())delta.subVectors(last,point)
+     if(!delta.lengthSq())delta.y=1
+     point.copy(closest).add(delta.normalize().multiplyScalar(r))
+     friction=true
+    }
+    if(friction)last.lerp(point,.22)
+   }
+  }
+ }
+ const scale=corpse.scale.clone()
+ let elapsed=0
+ animateFor(corpse,6,age=>{
+  while(elapsed+step<=Math.min(age,2.8)){advance();elapsed+=step}
+  const up=chest.clone().sub(pelvis).normalize()
+  const across=frame[6].clone().sub(frame[4]).normalize()
+  const front=across.clone().cross(up).normalize()
+  corpse.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(across.crossVectors(up,front),up,front))
+  corpse.scale.copy(scale).multiplyScalar(Math.min(1,6-age))
+  corpse.position.copy(pelvis).addScaledVector(up,-.715*corpse.scale.y)
+  for(const {bone,root,end} of bones){
+   const inv=bone.parent.getWorldQuaternion(new T.Quaternion()).invert()
+   bone.quaternion.setFromUnitVectors(downAxis,delta.subVectors(end,root).normalize().applyQuaternion(inv))
+  }
+ })
+}
 function fall(g,zone,side,sever){
  const corpse=g.clone()
+ const limbs=g.limbs.map(m=>{
+  const copy=corpse.children[g.children.indexOf(m)]
+  if(m.joint)copy.joint=copy.children[m.children.indexOf(m.joint)]
+  return copy
+ })
  corpse.getObjectByName('wornPack').visible=false
  corpse.visible=true;corpse.position.copy(g.position)
  const floor=terrain(g.position.x,g.position.y,g.position.z)
@@ -1054,7 +1173,7 @@ function fall(g,zone,side,sever){
  const limb=zone===8?(side>0?2:0):(side>0?3:1)
  if(sever&&[1,4,8].includes(zone)){
  const loose=new T.Group()
- const pieces=zone===1?corpse.children.filter(m=>m.position.y>1.41):[corpse.children[g.children.indexOf(g.limbs[limb])]]
+ const pieces=zone===1?g.headParts.map(([m])=>corpse.children[g.children.indexOf(m)]):[corpse.children[g.children.indexOf(g.limbs[limb])]]
  const center=zone===1?new T.Vector3(0,1.68,0):pieces[0].position.clone()
  const origin=corpse.localToWorld(center.clone())
  for(const m of pieces){m.position.sub(center);loose.add(m)}
@@ -1066,13 +1185,7 @@ function fall(g,zone,side,sever){
  loose.scale.setScalar(Math.min(1,6-age))
  })
  }
- const start=corpse.position.y
- animateFor(corpse,6,age=>{
- const u=Math.min(1,age*2.7)
- corpse.rotation.x=-1.52*u*u
- corpse.position.y=Math.max(floor+.24*u,start-5*age*age)
- corpse.scale.setScalar(Math.min(1,6-age))
- })
+ ragdoll(g,corpse,limbs,side)
 }
 function impact(local,head){
  if(!effects||effects.state!=='running')return
@@ -1514,12 +1627,13 @@ function toggleBag(open){
  else capture()
 }
 document.querySelector('#closeBag').onclick=()=>toggleBag(false)
+let prone=false,interactAt=0
 function send(action){
  if(finished||socket?.readyState!==1||!id)return
  const down=(a,b)=>Number(keys.has(a)||keys.has(b))
  const x=down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),z=down('KeyS','ArrowDown')-down('KeyW','ArrowUp')
  const c=Math.cos(yaw),s=Math.sin(yaw)
- socket.send(JSON.stringify({...(typeof action==='object'?action:{}),hold:firing,ads,cmd:Number.isInteger(action)?action:undefined,x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch:pitch-kick,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',r:action==='KeyR',f:action==='attack'}))
+ socket.send(JSON.stringify({...(typeof action==='object'?action:{}),hold:firing,ads,run:!!down("ShiftLeft","ShiftRight"),prone,lean:down("KeyE")-down("KeyQ"),cmd:Number.isInteger(action)?action:undefined,x:x*c+z*s,z:z*c-x*s,a:yaw+Math.PI,pitch:pitch-kick,c:!!down('KeyC','ControlLeft'),j:action==='Space',e:action==='KeyE',r:action==='KeyR',f:action==='attack'}))
  dirty=false
 }
 setInterval(()=>send(),200)
@@ -1538,17 +1652,31 @@ onkeydown=e=>{
  if(/^Digit[0-7]$/.test(e.code)){choose(Number(e.code.slice(-1)));return}
  if(!bag.hidden){if(e.code==='KeyR')send('KeyR');return}
  if(e.code==='KeyH'){if(!orbit&&!ads&&!firing)send(800);return}
- if(e.code==='KeyE'&&nearest&&!e.shiftKey){
- if(nearest.pack||nearest.items.some(([k])=>armorId(k)&&actors.get(id)?.target.protection[k-9])||nearest.items.some(([k])=>isWeapon(k)&&actors.get(id)?.target.bag[k]!=null))toggleBag(true)
- else send({take:nearest.id,slot:0})
- return
+ if(e.code==='KeyZ'){prone=!prone;send();return}
+ if(['KeyC','ControlLeft','Space'].includes(e.code))prone=false
+ if(e.code==='KeyE'){
+  interactAt=performance.now()
+  keys.add('interact')
+  setTimeout(()=>{if(keys.has('interact')&&performance.now()-interactAt>=155){keys.add('KeyE');send()}},165)
+  return
  }
  if(e.code==='KeyM'){music.click();return}
  if(e.code==='Escape'){free=true;ads=orbit=firing=false;send();return}
  if(e.code==='Space')e.preventDefault()
  keys.add(e.code);send(e.code)
 }
-onkeyup=e=>{keys.delete(e.code);send()}
+function interact(e){
+ if(nearest&&!e.shiftKey){
+ if(nearest.pack||nearest.items.some(([k])=>armorId(k)&&actors.get(id)?.target.protection[k-9])||nearest.items.some(([k])=>isWeapon(k)&&actors.get(id)?.target.bag[k]!=null))toggleBag(true)
+ else send({take:nearest.id,slot:0})
+ return
+ }
+ send('KeyE')
+}
+onkeyup=e=>{
+ if(e.code==='KeyE'&&keys.delete('interact')&&!keys.has('KeyE')&&bag.hidden&&!supply.open){interact(e);return}
+ keys.delete(e.code);send()
+}
 onblur=()=>{ads=orbit=firing=false;keys.clear();send()}
 function capture(){
  free=false
@@ -1807,6 +1935,7 @@ socket.onmessage=e=>{
  const v=struck.target,volume=1/(1+Math.hypot(me.x-v.x,me.z-v.z)*.19)
  react(struck,fatal,weaponId===1||weaponId===2,volume)
  if(weaponId)for(let k=0;k<6;k++)bleed(struck,true)
+ if(fatal&&victim===id)prone=false
  if(fatal)fall(struck,zone,side,weaponId>=2)
  }
  if(victim&&actors.has(victim))actors.get(victim).flinch=performance.now()+360
@@ -1814,7 +1943,9 @@ socket.onmessage=e=>{
  if(who===id&&hit)impact(false,zone===1)
  const g=actors.get(who)||sentries.get(who)
  if(!g||who<0&&!g.visible)continue
- g.attack=performance.now()+220
+ g.reverse=!g.reverse
+ g.duration=weaponId===2?410:weaponId===1?295:220
+ g.attack=performance.now()+g.duration
  if(who===id&&hit)hitUntil=g.attack
  if(gun){
  if(marks)for(const contact of marks)gunFX.impact(contact,!!guns[weaponId]?.pellets)
@@ -1836,8 +1967,9 @@ socket.onmessage=e=>{
  dirty=true
  }
  const p=g.target
- const from=muzzle||new T.Vector3(p.x,eye(p),p.z)
- const end=new T.Vector3(p.x+Math.sin(p.a)*range,eye(p)-Math.tan(angle)*range,p.z+Math.cos(p.a)*range)
+ const {ex,ez}=posture(p)
+ const from=muzzle||new T.Vector3(p.x+ex,eye(p),p.z+ez)
+ const end=new T.Vector3(p.x+ex+Math.sin(p.a)*range,eye(p)-Math.tan(angle)*range,p.z+ez+Math.cos(p.a)*range)
  const beam=part(scene,0xffcb53,0,0,0,.009,.009,from.distanceTo(end))
  beam.position.lerpVectors(from,end,.5);beam.lookAt(end)
  setTimeout(()=>scene.remove(beam),48)
@@ -1882,20 +2014,26 @@ renderer.setAnimationLoop(t=>{
  })
  animateResidents(t,blend)
  for(const g of actors.values()){
- const p=g.target,dx=p.x-g.position.x,dz=p.z-g.position.z
+ const p=g.target,base=g.base??=g.position.clone(),dx=p.x-base.x,dz=p.z-base.z
  g.visible=!p.dead
  if(p.bleed&&!p.dead&&(!g.nextDrop||g.nextDrop<t)){bleed(g);g.nextDrop=t+230}
  const flinch=Math.max(0,((g.flinch||0)-t)/360)
  g.rotation.order='YXZ';g.rotation.x=-.24*Math.sin(flinch*Math.PI)
  g.rotation.z=p.leg?.065*Math.sin(t*.016):0
- g.position.x+=dx*blend;g.position.z+=dz*blend;g.rotation.y=p.id===id?yaw+Math.PI:p.a
- g.position.y+=(p.y-g.position.y)*blend
- const swing=Math.min(.65,Math.hypot(dx,dz)*2)*Math.sin(t*.015)
+ base.x+=dx*blend;base.z+=dz*blend;g.rotation.y=p.id===id?yaw+Math.PI:p.a
+ base.y+=(p.y-base.y)*blend
+ const pose=g.stance??={duck:0,flat:0,lean:0}
+ for(const k of ['duck','flat','lean'])pose[k]+=((p[k]||0)-pose[k])*blend
+ pose.a=g.rotation.y
+ const body=posture(pose)
+ g.position.set(base.x+body.dx,base.y+body.lift,base.z+body.dz)
+ g.rotation.x+=body.x;g.rotation.z+=body.z
+ const swing=animateMovement(g,p,dt,t,blend,Math.hypot(dx,dz))
  g.limbs.forEach((l,i)=>l.rotation.x=(i===0||i===3?1:-1)*swing)
  const reach=Math.sin((p.gesture||0)*Math.PI/10)
  const aid=p.use?Math.sin(Math.PI*p.time/(p.use===1?40:23)):0
  const reload=p.reload?1-(p.reload-T.MathUtils.clamp((t-g.reloadStamp)/40,0,1))/guns[p.w].ticks:0
- const attack=Math.max(0,((g.attack||0)-t)/220)
+ const attack=T.MathUtils.clamp(((g.attack||0)-t)/(g.duration||220),0,1)
  const progress=p.inspect?1-(p.inspect-T.MathUtils.clamp((t-g.inspectStamp)/40,0,1))/75:0
  g.inspect=ramp(progress,0,.21)-ramp(progress,.8,1)
  g.turn=.54-1.42*ramp(progress,.31,.63)+.97*ramp(progress,.74,.96)
@@ -1905,7 +2043,13 @@ renderer.setAnimationLoop(t=>{
   if(!p.dead&&g.pumpAt&&p.w===13)gunFX.eject(activeModel(g),13,1)
   g.pumpAt=g.eject=0
  }
- g.scale.y+=((p.c?.68:1)-g.scale.y)*blend
+ g.scale.y=body.scale
+ const neck=-pose.flat*1.04
+ for(const [part,pos,angle] of g.headParts){
+  part.rotation.x=angle+neck
+  part.position.y=1.61+(pos.y-1.61)*Math.cos(neck)-pos.z*Math.sin(neck)
+  part.position.z=pos.z*Math.cos(neck)+(pos.y-1.61)*Math.sin(neck)
+ }
  }
  if(watching){overhead(t);return}
  const me=actors.get(id)
@@ -1914,17 +2058,18 @@ renderer.setAnimationLoop(t=>{
  drawMap(p)
  const aiming=ads&&!free&&!orbit&&!p.use&&!p.dead&&!p.reload&&!p.swap&&p.w>=3
  zoom+=((aiming?1:0)-zoom)*blend
- const fov=58-zoom*(p.w===15?44:p.w>=4&&!sidearm(p.w)?30:21)
+ const fov=58+6*me.run-zoom*(p.w===15?44:p.w>=4&&!sidearm(p.w)?30:21)
  if(Math.abs(camera.fov-fov)>.01){camera.fov=fov;camera.updateProjectionMatrix()}
  aim.style.fontSize=(24-zoom*7)+'px'
- ray.origin.copy(me.position);ray.origin.y+=eye(p)-p.y
+ const body=posture(me.stance)
+ ray.origin.set(me.base.x+body.ex,me.base.y+body.ey,me.base.z+body.ez)
  const heading=orbit?orbitYaw:yaw,tilt=orbit?orbitPitch:pitch-kick
  ray.direction.set(Math.sin(heading)*Math.cos(tilt),Math.sin(tilt),Math.cos(heading)*Math.cos(tilt))
  const scoped=p.w===15&&aiming&&zoom>.48
  aim.classList.toggle('scoped',scoped)
  const third=!scoped&&(orbit||view===2||(view===0&&!indoors(p)&&p.w<3&&!p.inspect))
  let distance=third?(orbit?3.5:4.7-zoom*2.35):0
- if(orbit)ray.origin.y=me.position.y+(p.c?.76:1.1)
+ if(orbit)ray.origin.set(me.base.x,me.base.y+(p.flat?.42:p.c?.76:1.1),me.base.z)
  if(distance&&!orbit){
  const shoulder=ray.origin.clone().add(new T.Vector3(.69*Math.cos(yaw),.15,-.69*Math.sin(yaw)))
  if(bounds.some(b=>b.distanceToPoint(shoulder)<.22))ray.origin.y+=.14
@@ -1942,7 +2087,7 @@ renderer.setAnimationLoop(t=>{
  distance=camDistance
  me.visible=distance>.48&&!p.dead
  firstWeapon.visible=!third&&!p.dead&&!scoped
- const strike=Math.max(0,((me.attack||0)-t)/220)
+ const strike=T.MathUtils.clamp(((me.attack||0)-t)/(me.duration||220),0,1)
  const rig=firstWeapon.children[0]
  const action=!p.use&&p.w>=3?reloadPose(rig.weapon,p.w,me.reloadProgress):null
  if(action&&p.w===13)pumpCycle(rig.weapon,action,p.delay,p.reload)
@@ -1950,11 +2095,25 @@ renderer.setAnimationLoop(t=>{
  const equip=me.travel||Math.sin(p.gesture*Math.PI/10),aid=p.use?Math.sin(Math.PI*p.time/(p.use===1?40:23)):0
  const blade=!p.use&&(p.w===1||p.w===2)
  const low=p.w&&!p.use?1-me.raise:0
- firstWeapon.rotation.x=-(blade?-.38:.285)*low+strike*(p.w>=3?.16:-1.04)+loading*.36-.47*equip+(blade?.18:0)
+ firstWeapon.rotation.x=-(blade?-.38:.285)*low+strike*(p.w>=3?.16:blade?0:-1.04)+loading*.36-.47*equip+(blade?.18:0)
  firstWeapon.rotation.z=-.16*low+.43*equip+loading*.46+(action?.roll||0)+aid*Math.sin(t*.021)*.4
  firstWeapon.rotation.y=Math.PI+(.19*equip+.25*aid)+(blade?.37:.53)*low+loading*(sidearm(p.w)?.18:.41)
  const pistolOffset=sidearm(p.w)&&!p.use?.115*(1-zoom):0
- firstWeapon.position.set(.31*(1-zoom)-.24*aid+.19*equip-.07*loading,-.28+.057*zoom+.046*low+.19*loading-.64*equip+.16*aid,-.66-.14*zoom-pistolOffset-.16*loading-(p.w<3?.28:0)*strike+kick*.8)
+ firstWeapon.position.set(.31*(1-zoom)-.24*aid+.19*equip-.07*loading,-.28+.057*zoom+.046*low+.19*loading-.64*equip+.16*aid,-.66-.14*zoom-pistolOffset-.16*loading-(p.w===0?.28:0)*strike+kick*.8)
+ const sway=(1-.84*zoom)*(1-loading),lower=Math.max(me.wall,me.run)*(1-loading)
+ firstWeapon.position.x+=.027*me.bob*sway-.09*lower
+ firstWeapon.position.y+=me.breath*sway-.105*lower
+ firstWeapon.position.z+=.21*lower
+ firstWeapon.rotation.x-=.81*lower
+ firstWeapon.rotation.y+=.56*lower
+ firstWeapon.rotation.z+=me.bob*.043*sway-.27*lower
+ if(blade&&strike){
+  const m=bladeMotion(p.w,strike,me.reverse)
+  firstWeapon.position.add(new T.Vector3(m.sweep,m.lift,-m.thrust))
+  firstWeapon.rotation.x-=Math.sin(strike*Math.PI)*(p.w===1?.59:1.1)
+  firstWeapon.rotation.y-=m.roll
+  firstWeapon.rotation.z+=m.roll
+ }
  if(me.inspect){
   const compact=sidearm(p.w)||p.w===12
   firstWeapon.position.lerp(new T.Vector3(compact?.18:.26,-.039,-(p.w===15?1.39:compact?.74:1.04)),me.inspect)
@@ -1963,11 +2122,11 @@ renderer.setAnimationLoop(t=>{
  }
  if(firstWeapon.visible)viewArms(rig,p.w,action,me.travel,me.raise)
  ray.at(distance,camera.position)
- camera.rotation.set(-tilt+flash*.038,heading,flash*.04*Math.sin(t*.043),'YXZ')
+ camera.rotation.set(-tilt+flash*.038,heading,flash*.04*Math.sin(t*.043)-(orbit?0:body.z*.55),'YXZ')
  aim.style.left=aim.style.top='50%'
  if(third&&!orbit&&p.w>=3){
  camera.updateMatrixWorld()
- const point=new T.Vector3(p.x,eye(p),p.z).addScaledVector(ray.direction,-18).project(camera)
+ const point=new T.Vector3(p.x+body.ex,eye(p),p.z+body.ez).addScaledVector(ray.direction,-18).project(camera)
  aim.style.left=(50+point.x*50)+'%';aim.style.top=(50-point.y*50)+'%'
  }
  }else{

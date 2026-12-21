@@ -73,7 +73,17 @@ function inArmory(p,v){
  return Math.abs(p.x-x)<2.4&&Math.abs(p.z-z)<2.4
 }
 export const indoors=p=>p.y<2.8&&(villas.some(v=>inArmory(p,v))||villas.some(v=>{const [x,z]=v.point(0,-5.5);return Math.abs(p.x-x)<(v.angle%Math.PI?3.5:8)&&Math.abs(p.z-z)<(v.angle%Math.PI?8:3.5)})||houses.some(([x,z])=>Math.abs(p.x-x)<4&&Math.abs(p.z-z)<3.35))
-export const eye=p=>p.y+(p.c?1.13:1.72)
+// Shared YXZ body transform, including the offset from feet to crawl centre.
+export function posture(p){
+ const flat=p.flat||0,duck=p.duck??(p.c?1:0)
+ const scale=1-.32*duck,x=1.46*flat,z=.29*(p.lean||0)
+ const back=.87*Math.sin(x),lift=.29*flat
+ const s=Math.sin(p.a),c=Math.cos(p.a)
+ const head=1.72*scale,forward=head*Math.cos(z)*Math.sin(x)-back,right=head*Math.sin(z)
+ return {scale,x,z,lift,dx:-back*s,dz:-back*c,
+  ex:forward*s-right*c,ez:forward*c+right*s,ey:lift+head*Math.cos(z)*Math.cos(x)}
+}
+export const eye=p=>p.y+posture(p).ey
 export const solids=[[...depot,1.2,3,.94]]
 for(const [i,[x,z]] of houses.entries()){
  if(i%2)solids.push([x+2,z,1.52,1.52,5.9,4.1])

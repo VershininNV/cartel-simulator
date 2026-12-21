@@ -1,4 +1,4 @@
-import {calibers,houseAmmo,magGun,magSlots,freeMag,bestMag,isWeapon,captureTicks,inZone,stockLimit,station,villas,edge,elevation,houses,solids,gear,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
+import {calibers,houseAmmo,magGun,magSlots,freeMag,bestMag,isWeapon,captureTicks,inZone,stockLimit,station,villas,edge,elevation,houses,solids,gear,posture,eye,guns,pickup,ammoAmount,maxReserve,supplies,withinReach} from './world.mjs'
 import {Box3,Vector3,Ray} from 'three'
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 export function spawn(id){
@@ -22,6 +22,12 @@ function equip(p,w){
  p.reload=p.gesture=0;p.swap=14;p.stowing=true;p.queued=w
 }
 const overlaps=(p,[x,z,w,d],r)=>Math.abs(p.x-x)<w/2+r&&Math.abs(p.z-z)<d/2+r
+const approach=(a,b,d)=>a+Math.max(-d,Math.min(d,b-a))
+function blockedPose(p){
+ const {dx,dz,ex,ez,ey}=posture(p)
+ return solids.some(b=>p.y<b[4]&&p.y+ey+.2>(b[5]||0)&&(
+  overlaps({x:p.x+ex,z:p.z+ez},b,.25)||p.flat&&overlaps({x:p.x+dx,z:p.z+dz},b,.24)))
+}
 function floor(p){
  let top=elevation(p.x,p.z)
  for(const b of solids)if(b[4]<=p.y+.001&&b[4]>top&&overlaps(p,b,.33))top=b[4]
@@ -31,7 +37,7 @@ export function move(p,dx,dz,r=.33){
  for(const axis of ['x','z']){
  const old=p[axis]
  p[axis]+=axis==='x'?dx:dz
- if(Math.abs(p[axis])>edge||solids.some(b=>(p.y||0)<b[4]&&(p.y||0)+(p.id?(p.c?1.38:2):.9)>(b[5]||0)&&overlaps(p,b,r)))p[axis]=old
+ if(p.id&&(p.flat||p.lean)&&blockedPose(p)||Math.abs(p[axis])>edge||solids.some(b=>(p.y||0)<b[4]&&(p.y||0)+(p.id?(p.c?1.38:2):.9)>(b[5]||0)&&overlaps(p,b,r)))p[axis]=old
  }
 }
 let obstacles=[]
@@ -46,7 +52,8 @@ const zones=[
  ...[-1,1].flatMap(s=>[[4,s*.41,1,0,.21,.69,.32],[8,s*.17,.35,0,.29,.7,.34]])
 ]
 function trace(p,a,pitch,targets){
- const ray=new Ray(new Vector3(p.x,eye(p),p.z),new Vector3(Math.sin(a),-Math.tan(pitch),Math.cos(a)).normalize())
+ const {ex,ez}=posture(p)
+ const ray=new Ray(new Vector3(p.x+ex,eye(p),p.z+ez),new Vector3(Math.sin(a),-Math.tan(pitch),Math.cos(a)).normalize())
  const point=new Vector3(),box=new Box3(),up=new Vector3(0,1,0)
  let range=p.w===15?110:45,target,zone=0,side=1,stop
  const spec=guns[p.w],cover=[]
@@ -77,9 +84,13 @@ function trace(p,a,pitch,targets){
  }
  for(const q of targets){
  if(q===p||q.dead||dist(p,q)>range+1)continue
- const local=ray.clone(),scale=q.c?.68:1
+ const local=ray.clone(),body=posture(q),scale=body.scale
  local.origin.sub(new Vector3(q.x,q.y||0,q.z)).applyAxisAngle(up,-q.a)
  local.direction.applyAxisAngle(up,-q.a)
+ local.origin.sub(new Vector3(0,body.lift,-.87*Math.sin(body.x)))
+ if(body.x||body.z)for(const v of [local.origin,local.direction]){
+  v.applyAxisAngle(new Vector3(1,0,0),-body.x).applyAxisAngle(new Vector3(0,0,1),-body.z)
+ }
  for(const [part,x,y,z,w,h,d] of q.id?zones:[[0,0,.47,0,.63,.94,.82]]){
  box.min.set(x-w/2,(y-h/2)*scale,z-d/2)
  box.max.set(x+w/2,(y+h/2)*scale,z+d/2)
@@ -332,7 +343,15 @@ export function createWorld(players){
  if(p.leg)p.leg--
  if(p.bleed)p.bleed--
  const {x=0,z=0,a=p.a,pitch=0,c,j,e,f,r}=input
- p.a=a;p.c=!!c
+ p.a=a
+ const prone=input.prone&&!p.v&&!blockedPose({...p,flat:1,lean:0,duck:0})
+ p.flat=approach(p.flat||0,prone?1:0,.085)
+ p.duck=approach(p.duck||0,c&&!prone?1:0,.16)
+ p.lean=approach(p.lean||0,p.flat?0:Math.sign(input.lean||0),.2)
+ while(p.lean&&blockedPose(p))p.lean=approach(p.lean,0,.1)
+ if(p.flat&&blockedPose(p))p.flat=0
+ p.c=!!(p.duck||p.flat)
+ p.sprint=!!(input.run&&!p.c&&!p.lean&&!p.leg&&!p.v&&!input.ads&&!f&&!input.hold&&!r&&!p.reload&&!p.use&&!p.swap&&!p.inspect&&x*Math.sin(a)+z*Math.cos(a)>.35)
  const base=floor(p)
  if(j&&p.y===base&&!p.c)p.v=7.15
  p.y=Math.max(base,p.y+p.v*.04)
@@ -341,7 +360,7 @@ export function createWorld(players){
  const limit=b[5]-(p.c?1.38:2)
  if(p.y>limit&&base<=limit){p.y=limit;p.v=Math.min(p.v,0)}
  }
- const speed=(p.c?.093:.218)*(p.leg?.48:1)/Math.max(1,Math.hypot(x,z))
+ const speed=(p.flat?.055:p.c?.093:p.sprint?.34:.218)*(p.leg?.48:1)/Math.max(1,Math.hypot(x,z))
  const walking=p.v===0&&p.y===elevation(p.x,p.z)
  move(p,x*speed,z*speed)
  if(walking)p.y=elevation(p.x,p.z)
@@ -479,7 +498,7 @@ export function createWorld(players){
  const along=dx*Math.sin(a)+dz*Math.cos(a)
  const lateral=Math.abs(dx*Math.cos(a)-dz*Math.sin(a))
  if(d>range||along<0||lateral>.96||Math.abs(p.y-(q.y||0))>1.25)continue
- const height=q.id?q.y+(q.c?.68:1):(q.y||0)+.42
+ const height=q.id?q.y+(q.flat?.38:q.c?.68:1):(q.y||0)+.42
  const line=trace(p,Math.atan2(dx,dz),Math.atan2(eye(p)-height,d),[q])
  if(!line.target)continue
  const aimed=trace(p,a,pitch,[q])
@@ -523,7 +542,7 @@ export function createWorld(players){
     const candidates=intruders.filter(p=>dist(n,p)<17).sort((a,b)=>dist(n,a)-dist(n,b))
     let seen=false
     for(const p of candidates){
-     const a=Math.atan2(p.x-n.x,p.z-n.z),pitch=Math.atan2(eye(n)-p.y-(p.c?.72:1.04),dist(n,p))
+     const a=Math.atan2(p.x-n.x,p.z-n.z),pitch=Math.atan2(eye(n)-p.y-(p.flat?.38:p.c?.72:1.04),dist(n,p))
      if(p.dead||trace(n,a,pitch,candidates).target!==p)continue
      n.a=a;seen=true
      if(n.state!==3&&n.state!==4)n.cool=Math.max(30,n.cool)

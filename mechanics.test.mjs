@@ -1,5 +1,29 @@
 import assert from 'node:assert/strict'
 import {createWorld,spawn} from './simulation.mjs'
+import {eye,posture} from './world.mjs'
+{
+ const p={...spawn(1),x:0,z:0},q={...spawn(2),x:0,z:-5,a:0}
+ const sim=createWorld(new Map([[1,p],[2,q]]))
+ sim.tick(p,{run:true,z:-1})
+ assert.ok(p.sprint&&p.z<-.3)
+ sim.tick(p,{c:true,run:true,z:-1})
+ assert.ok(!p.sprint&&eye(p)>1.13&&eye(p)<1.72)
+ for(let i=0;i<15;i++)sim.tick(q,{prone:true})
+ assert.ok(eye(q)<.5&&posture(q).ez>.7)
+ Object.assign(p,{w:3,mag:6})
+ sim.tick(p,{f:true})
+ assert.equal(q.hp,100)
+ p.delay=0
+ sim.tick(p,{f:true,pitch:Math.atan2(eye(p)-eye(q),p.z-q.z-posture(q).ez)})
+ assert.ok(q.hp<100)
+ for(let i=0;i<6;i++)sim.tick(p,{lean:1})
+ assert.ok(posture(p).ex>.45)
+ solids.push([.63,p.z,.25,2,2])
+ sim.tick(p,{lean:1})
+ assert.ok(posture(p).ex<.34)
+ solids.pop()
+ console.log('OK: sprint, crouch transition, prone hitboxes, leaning near wall')
+}
 import {edge,elevation,rocks,houses,gear,indoors,guns,magSlots,houseAmmo,solids} from './world.mjs'
 {
  const shooter={...spawn(1),x:0,z:0,w:15,mag:5}
